@@ -1,32 +1,17 @@
-import cors from "cors";
-import express from "express";
 import { createServer } from "node:http";
-import { Server } from "socket.io";
+import { createApp } from "./app.js";
+import { connectMongo } from "./db.js";
 import { env } from "./env.js";
+import { attachJobEventSubscriber } from "./lib/notifications.js";
+import { createSocketServer } from "./socket.js";
 
-const app = express();
+const app = createApp();
 const httpServer = createServer(app);
+const io = createSocketServer(httpServer);
 
-const io = new Server(httpServer, {
-  cors: {
-    origin: env.frontendUrl,
-    methods: ["GET", "POST"]
-  }
-});
+attachJobEventSubscriber(io);
 
-app.use(cors({ origin: env.frontendUrl }));
-app.use(express.json());
-
-app.get("/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    service: "ai-assessment-creator-backend"
-  });
-});
-
-io.on("connection", (socket) => {
-  socket.emit("connected", { socketId: socket.id });
-});
+await connectMongo();
 
 httpServer.listen(env.port, () => {
   console.log(`API listening on http://localhost:${env.port}`);

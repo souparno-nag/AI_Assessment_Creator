@@ -1,4 +1,4 @@
-import { Schema, model, models, type InferSchemaType } from "mongoose";
+import mongoose, { Schema, model, type InferSchemaType } from "mongoose";
 
 const jobStateSchema = new Schema(
   {
@@ -24,4 +24,5 @@ const jobStateSchema = new Schema(
 
 export type JobState = InferSchemaType<typeof jobStateSchema>;
 
-export const JobStateModel = models.JobState || model("JobState", jobStateSchema);
+export const JobStateModel =
+  mongoose.models.JobState || model("JobState", jobStateSchema);

@@ -1,4 +1,4 @@
-import { Schema, model, models, type InferSchemaType } from "mongoose";
+import mongoose, { Schema, model, type InferSchemaType } from "mongoose";
 
 const questionTypeSchema = new Schema(
   {
@@ -43,4 +43,4 @@ export type AssignmentStatus = "pending" | "processing" | "completed" | "failed"
 export type Assignment = InferSchemaType<typeof assignmentSchema>;
 
 export const AssignmentModel =
-  models.Assignment || model("Assignment", assignmentSchema);
+  mongoose.models.Assignment || model("Assignment", assignmentSchema);
