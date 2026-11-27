@@ -2,6 +2,9 @@
 *.md
 !README.md
 
+# Figma design screenshots (local reference only)
+agent/VedaAI - Hiring Assignment/
+
 # Dependencies
 node_modules/
 
