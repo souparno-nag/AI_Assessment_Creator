@@ -24,6 +24,13 @@ describe("paper generation helpers", () => {
     expect(prompt).toContain("Linear equations notes");
   });
 
+  it("keeps the questions on the paper's topic", () => {
+    const prompt = buildGenerationPrompt({ ...assignment, title: "Light and reflection", subject: "Science" } as Assignment, "");
+
+    expect(prompt).toContain("Title: Light and reflection");
+    expect(prompt).toContain("Every question must be about the title's topic, within the subject, and suited to the class.");
+  });
+
   it("asks for an answer on every question", () => {
     const prompt = buildGenerationPrompt(assignment, "");
 

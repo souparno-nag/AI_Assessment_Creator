@@ -48,8 +48,11 @@ export function buildGenerationPrompt(
     "Create a teacher-ready question paper as strict JSON only.",
     "The JSON must have studentInfoFields and sections. Each question needs prompt, type, marks, difficulty, and answer.",
     "The answer is a string for the teacher's answer key: for multiple choice, the correct option's letter and text (for example \"(b) Copper\"); for numericals, the final value with its working; otherwise a short model answer or the key points.",
+    // The title is the teacher's topic, or "Subject, Class" when they gave none.
+    `Title: ${assignment.title}`,
     `Subject: ${assignment.subject}`,
     `Class: ${assignment.class}`,
+    "Every question must be about the title's topic, within the subject, and suited to the class.",
     `Due date: ${assignment.dueDate.toISOString()}`,
     `Question types: ${JSON.stringify(assignment.questionTypes)}`,
     `Additional instructions: ${assignment.additionalInstructions || "None"}`,
