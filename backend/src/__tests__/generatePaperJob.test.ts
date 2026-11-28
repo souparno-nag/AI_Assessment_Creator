@@ -43,6 +43,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.mocked(publishJobEvent).mockResolvedValue(undefined);
   await AssignmentModel.deleteMany({});
   await JobStateModel.deleteMany({});
 });
@@ -79,6 +80,23 @@ function fakeJob(jobId: string, assignmentId: string): GeneratePaperJob {
   };
 }
 
+/** The model answers (so the "checking" stage runs) and the paper parses. */
+function answerWith(result: GeneratedPaper) {
+  vi.mocked(generatePaperWithLlm).mockImplementation(async (_assignment, _text, hooks) => {
+    await hooks?.onAnswered?.();
+    return result;
+  });
+}
+
+const progressEvent = (assignmentId: string, progress: number, message: string, error = "") => ({
+  type: "progress",
+  assignmentId,
+  status: "processing",
+  progress,
+  message,
+  error
+});
+
 /** A job as BullMQ hands it to the "failed" listener: attemptsMade includes the failed try. */
 function failedJob(jobId: string, assignmentId: string, attemptsMade: number, attempts = 3, delay = 0) {
   return {
@@ -92,7 +110,7 @@ function failedJob(jobId: string, assignmentId: string, attemptsMade: number, at
 
 describe("processGeneratePaperJob", () => {
   it("generates the paper, stores it, updates job state, and notifies", async () => {
-    vi.mocked(generatePaperWithLlm).mockResolvedValue(paper);
+    answerWith(paper);
     const assignment = await createPendingAssignment("job-1");
     const job = fakeJob("job-1", assignment.id);
 
@@ -100,10 +118,10 @@ describe("processGeneratePaperJob", () => {
 
     expect(generatePaperWithLlm).toHaveBeenCalledWith(
       expect.objectContaining({ subject: "Mathematics" }),
-      "Chapter 1 notes"
+      "Chapter 1 notes",
+      expect.objectContaining({ onAnswered: expect.any(Function) })
     );
-    expect(job.updateProgress).toHaveBeenNthCalledWith(1, 25);
-    expect(job.updateProgress).toHaveBeenNthCalledWith(2, 100);
+    expect(vi.mocked(job.updateProgress).mock.calls.map(([progress]) => progress)).toEqual([10, 25, 80, 100]);
 
     const stored = (await AssignmentModel.findById(assignment.id))?.toObject();
     expect(stored?.status).toBe("completed");
@@ -117,6 +135,85 @@ describe("processGeneratePaperJob", () => {
       assignmentId: assignment.id,
       output: paper
     });
+  });
+
+  it("publishes progress at each stage, in order, before completing", async () => {
+    const assignment = await createPendingAssignment("job-7");
+    const seen: Array<{ progress: number; status: string; message: string }> = [];
+    vi.mocked(generatePaperWithLlm).mockImplementation(async (_assignment, _text, hooks) => {
+      // What /status would say while the model writes, then once it has answered.
+      seen.push((await JobStateModel.findOne({ jobId: "job-7" }))!.toObject());
+      await hooks?.onAnswered?.();
+      seen.push((await JobStateModel.findOne({ jobId: "job-7" }))!.toObject());
+      return paper;
+    });
+
+    await processGeneratePaperJob(fakeJob("job-7", assignment.id));
+
+    expect(vi.mocked(publishJobEvent).mock.calls.map(([event]) => event)).toEqual([
+      progressEvent(assignment.id, 10, "Reading the brief"),
+      progressEvent(assignment.id, 25, "Writing questions"),
+      progressEvent(assignment.id, 80, "Checking the paper"),
+      { type: "completed", assignmentId: assignment.id, output: paper }
+    ]);
+    expect(seen).toMatchObject([
+      { status: "processing", progress: 25, message: "Writing questions" },
+      { status: "processing", progress: 80, message: "Checking the paper" }
+    ]);
+  });
+
+  it("only reports checking once the model has answered", async () => {
+    vi.mocked(generatePaperWithLlm).mockRejectedValue(new Error("OpenRouter request failed with 429"));
+    const assignment = await createPendingAssignment("job-8");
+
+    await expect(processGeneratePaperJob(fakeJob("job-8", assignment.id))).rejects.toThrow();
+
+    expect(vi.mocked(publishJobEvent).mock.calls.map(([event]) => event)).toEqual([
+      progressEvent(assignment.id, 10, "Reading the brief"),
+      progressEvent(assignment.id, 25, "Writing questions")
+    ]);
+  });
+
+  it("keeps the last try's cause in progress during a retry, and clears it on success", async () => {
+    answerWith(paper);
+    const assignment = await createPendingAssignment("job-9");
+    await JobStateModel.updateOne({ jobId: "job-9" }, { error: "OpenRouter request failed with 429" });
+
+    await processGeneratePaperJob(fakeJob("job-9", assignment.id));
+
+    expect(publishJobEvent).toHaveBeenNthCalledWith(
+      1,
+      progressEvent(assignment.id, 10, "Reading the brief", "OpenRouter request failed with 429")
+    );
+    expect((await JobStateModel.findOne({ jobId: "job-9" }))?.toObject()).toMatchObject({
+      status: "completed",
+      error: ""
+    });
+  });
+
+  it("still completes the job when events can't be published", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(publishJobEvent).mockRejectedValue(new Error("Redis is down"));
+    answerWith(paper);
+    const assignment = await createPendingAssignment("job-10");
+
+    await expect(processGeneratePaperJob(fakeJob("job-10", assignment.id))).resolves.toEqual(paper);
+
+    expect((await AssignmentModel.findById(assignment.id))?.status).toBe("completed");
+    expect((await JobStateModel.findOne({ jobId: "job-10" }))?.toObject()).toMatchObject({
+      status: "completed",
+      progress: 100
+    });
+    expect(publishJobEvent).toHaveBeenCalledTimes(4);
+    expect(errorSpy).toHaveBeenCalledWith(
+      `Failed to publish the progress event for assignment ${assignment.id}`,
+      expect.any(Error)
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      `Failed to publish the completed event for assignment ${assignment.id}`,
+      expect.any(Error)
+    );
+    errorSpy.mockRestore();
   });
 
   it("rejects when the assignment does not exist", async () => {
@@ -138,7 +235,7 @@ describe("processGeneratePaperJob", () => {
     await expect(processGeneratePaperJob(fakeJob("job-3", assignment.id))).rejects.toThrow(
       "OpenRouter request failed with 429"
     );
-    expect(publishJobEvent).not.toHaveBeenCalled();
+    expect(publishJobEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "completed" }));
   });
 });
 
@@ -185,7 +282,32 @@ describe("handleGeneratePaperFailure", () => {
       message: "Trying again in 15 s. Attempt 2 of 3.",
       error: "OpenRouter request failed with 429"
     });
-    expect(publishJobEvent).not.toHaveBeenCalled();
+    expect(publishJobEvent).toHaveBeenCalledTimes(1);
+    expect(publishJobEvent).toHaveBeenCalledWith(
+      progressEvent(
+        assignment.id,
+        25,
+        "Trying again in 15 s. Attempt 2 of 3.",
+        "OpenRouter request failed with 429"
+      )
+    );
+  });
+
+  it("records the final failure even when it can't be published", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(publishJobEvent).mockRejectedValue(new Error("Redis is down"));
+    const assignment = await createPendingAssignment("job-11");
+
+    await expect(
+      handleGeneratePaperFailure(failedJob("job-11", assignment.id, 3), new Error("boom"))
+    ).resolves.toBeUndefined();
+
+    expect((await AssignmentModel.findById(assignment.id))?.status).toBe("failed");
+    expect(errorSpy).toHaveBeenCalledWith(
+      `Failed to publish the failed event for assignment ${assignment.id}`,
+      expect.any(Error)
+    );
+    errorSpy.mockRestore();
   });
 
   it("fails at once on an unrecoverable error", async () => {

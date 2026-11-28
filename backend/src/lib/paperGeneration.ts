@@ -107,9 +107,15 @@ export function createFallbackPaper(assignment: Assignment): GeneratedPaper {
   };
 }
 
+export type GenerationHooks = {
+  /** Called once the model has answered, just before its answer is parsed. */
+  onAnswered?: () => Promise<void> | void;
+};
+
 export async function generatePaperWithLlm(
   assignment: Assignment,
-  extractedText: string
+  extractedText: string,
+  hooks: GenerationHooks = {}
 ) {
   if (!env.openrouter.apiKey) {
     return createFallbackPaper(assignment);
@@ -164,5 +170,6 @@ export async function generatePaperWithLlm(
     throw new Error("OpenRouter response was empty");
   }
 
+  await hooks.onAnswered?.();
   return parseGeneratedPaperResponse(content);
 }

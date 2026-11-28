@@ -56,6 +56,26 @@ describe("OpenRouter errors", () => {
   });
 });
 
+describe("onAnswered", () => {
+  it("runs once the model has answered, before its answer is parsed", async () => {
+    respond(200, { choices: [{ message: { content: '{"sections": [oops]}' } }] });
+    const onAnswered = vi.fn();
+
+    await expect(generatePaperWithLlm(assignment, "", { onAnswered })).rejects.toThrow(/not valid JSON/);
+
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't run when the request fails", async () => {
+    respond(429);
+    const onAnswered = vi.fn();
+
+    await expect(generatePaperWithLlm(assignment, "", { onAnswered })).rejects.toThrow();
+
+    expect(onAnswered).not.toHaveBeenCalled();
+  });
+});
+
 describe("error details", () => {
   it("adds the provider's reason when OpenRouter's own message is generic", async () => {
     respond(429, {

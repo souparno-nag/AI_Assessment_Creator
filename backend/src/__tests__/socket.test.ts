@@ -114,6 +114,81 @@ describe("assignment websocket notifications", () => {
     expect(otherHandler).not.toHaveBeenCalled();
   });
 
+  it("delivers jobProgress to the assignment room only", async () => {
+    const target = await connectAndJoin("assignment-6");
+    const other = await connectAndJoin("assignment-7");
+    const otherHandler = vi.fn();
+    other.on("jobProgress", otherHandler);
+    const received = nextEvent(target, "jobProgress");
+
+    await publishJobEvent({
+      type: "progress",
+      assignmentId: "assignment-6",
+      status: "processing",
+      progress: 80,
+      message: "Checking the paper",
+      error: ""
+    });
+
+    await expect(received).resolves.toEqual({
+      assignmentId: "assignment-6",
+      status: "processing",
+      progress: 80,
+      message: "Checking the paper",
+      error: ""
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(otherHandler).not.toHaveBeenCalled();
+  });
+
+  it("ignores malformed progress messages", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = await connectAndJoin("assignment-8");
+    const progressHandler = vi.fn();
+    const failedHandler = vi.fn();
+    client.on("jobProgress", progressHandler);
+    client.on("jobFailed", failedHandler);
+    const publisher = createRedisConnection();
+    const valid = {
+      type: "progress",
+      assignmentId: "assignment-8",
+      status: "processing",
+      progress: 25,
+      message: "Writing questions",
+      error: ""
+    };
+    const malformed = [
+      { type: "progress", assignmentId: "assignment-8" },
+      { ...valid, progress: "half" },
+      { ...valid, progress: 140 },
+      { ...valid, status: "completed" },
+      { ...valid, assignmentId: "" },
+      { ...valid, type: "started" }
+    ].map((message) => JSON.stringify(message));
+
+    for (const message of malformed) {
+      await publisher.publish(jobEventsChannel, message);
+    }
+    const received = nextEvent(client, "jobProgress");
+    await publisher.publish(jobEventsChannel, JSON.stringify(valid));
+
+    await expect(received).resolves.toEqual({
+      assignmentId: "assignment-8",
+      status: "processing",
+      progress: 25,
+      message: "Writing questions",
+      error: ""
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(progressHandler).toHaveBeenCalledTimes(1);
+    expect(failedHandler).not.toHaveBeenCalled();
+    for (const message of malformed) {
+      expect(errorSpy).toHaveBeenCalledWith("Ignoring malformed job event", message);
+    }
+    publisher.disconnect();
+    errorSpy.mockRestore();
+  });
+
   it("ignores malformed messages and keeps delivering later events", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const client = await connectAndJoin("assignment-5");
