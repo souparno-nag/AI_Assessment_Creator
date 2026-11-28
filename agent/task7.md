@@ -113,7 +113,7 @@ Regenerate a paper in place: the same paper, a new job, with progress shown agai
 ## Out of Scope (later tasks)
 
 - Real authentication (NextAuth, sessions, accounts) and per-user data.
-- Enforcing the LLM output schema (Zod, a repair retry), model fallbacks, and adding the topic to the prompt (see the known issue in `result6.md`).
+- Enforcing the LLM output schema (Zod, a repair retry) and model fallbacks. (The topic missing from the prompt, a known issue in `result6.md`, was fixed separately in `2c831d4`.)
 - Keeping or browsing earlier versions of a regenerated paper.
 - Backend list and delete endpoints, and a server-side upload size limit.
 - A duration field in the brief form, Devanagari in PDFs, and a print stylesheet.
