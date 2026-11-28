@@ -16,7 +16,6 @@ import {
   questionNoun,
   readTextPreview,
   stepValue,
-  submissionFromSummary,
   type AssignmentSubmission
 } from "@/lib/assignment-form";
 import { describeApiError, ApiError, NETWORK_ERROR_MESSAGE, SERVER_ERROR_MESSAGE } from "@/lib/api";
@@ -118,13 +117,6 @@ describe("stored briefs", () => {
 
     expect(values.dueDate).toBe("");
     expect(values.questionTypes).toEqual([{ type: "Multiple Choice Questions", count: 5, marksPer: 1 }]);
-  });
-
-  it("turns a stored brief into a submission without a file", () => {
-    const formData = buildAssignmentFormData(submissionFromSummary(makeSummary({ fileName: "notes.pdf" })));
-
-    expect(formData.get("title")).toBe("Electricity and circuits");
-    expect(formData.has("file")).toBe(false);
   });
 });
 

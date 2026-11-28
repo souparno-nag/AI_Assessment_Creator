@@ -8,7 +8,7 @@ import { calculateTotals, classPhrase, describeQuestionMix, plural } from "@/lib
 import { cn } from "@/lib/cn";
 import { formatDate, formatTime } from "@/lib/date";
 import { describeJobError } from "@/lib/job-errors";
-import { useResubmit } from "@/lib/use-resubmit";
+import { useRegenerate } from "@/lib/use-regenerate";
 import { useAssessmentStore, useStoreHydrated, type CurrentAssignment } from "@/store/assessment-store";
 import type { AssignmentSummary } from "@/types/assignment";
 
@@ -220,8 +220,8 @@ export function RunView({ assignmentId }: { assignmentId: string }) {
     state.current?.assignmentId === assignmentId ? state.current : null
   );
   const paper = useAssessmentStore((state) => state.assignments.find((item) => item.id === assignmentId));
-  const { resubmit, pendingId } = useResubmit();
-  const resubmitting = pendingId === assignmentId;
+  const { regenerate, pendingId } = useRegenerate();
+  const retrying = pendingId === assignmentId;
 
   useEffect(() => {
     void watchAssignment(assignmentId);
@@ -232,11 +232,19 @@ export function RunView({ assignmentId }: { assignmentId: string }) {
   const inFlight = liveStatus === "pending" || liveStatus === "processing";
 
   // However the paper finishes (socket event, a poll, or it was done before the page opened),
-  // land on it. `replace`, so Back doesn't return to a finished progress page.
+  // land on it. `replace`, so Back doesn't return to a finished progress page. Once per run:
+  // a regenerate puts the paper back in the queue, which clears the guard.
   const redirectedFor = useRef<string | null>(null);
 
   useEffect(() => {
-    if (liveStatus !== "completed" || redirectedFor.current === assignmentId) {
+    if (liveStatus !== "completed") {
+      if (liveStatus) {
+        redirectedFor.current = null;
+      }
+      return;
+    }
+
+    if (redirectedFor.current === assignmentId) {
       return;
     }
 
@@ -380,20 +388,28 @@ export function RunView({ assignmentId }: { assignmentId: string }) {
         </p>
       );
     } else if (status === "failed") {
-      actions = paper ? (
+      // The server keeps the brief, so Try again works on the same paper even without it here.
+      actions = (
         <div className="flex flex-wrap gap-2.5">
-          <button type="button" className="btn-primary" disabled={resubmitting} onClick={() => void resubmit(assignmentId)}>
-            {resubmitting ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={retrying}
+            onClick={() => void regenerate(assignmentId, { navigate: false })}
+          >
+            {retrying ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
             Try again
           </button>
-          <Link href={`/assignments/new?from=${encodeURIComponent(assignmentId)}`} className="btn-ghost">
-            Edit brief
-          </Link>
+          {paper ? (
+            <Link href={`/assignments/new?from=${encodeURIComponent(assignmentId)}`} className="btn-ghost">
+              Edit brief
+            </Link>
+          ) : (
+            <Link href="/assignments/new" className="btn-ghost">
+              Start a new paper
+            </Link>
+          )}
         </div>
-      ) : (
-        <Link href="/assignments/new" className="btn-primary justify-self-start">
-          Start a new paper
-        </Link>
       );
     } else {
       actions = <p className="text-sm text-muted">You can leave this page. The bell tells you when it&apos;s done.</p>;

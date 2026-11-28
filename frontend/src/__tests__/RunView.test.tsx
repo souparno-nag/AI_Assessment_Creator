@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RunView, STATUS_POLL_MS } from "@/components/run/RunView";
-import { ApiError, createAssignment, getAssignmentStatus } from "@/lib/api";
+import { ApiError, createAssignment, getAssignmentStatus, regenerateAssignment } from "@/lib/api";
 import { useAssessmentStore } from "@/store/assessment-store";
 import { fakeSocket } from "@/test/fake-socket";
 import { makeSummary } from "@/test/factories";
@@ -15,11 +15,13 @@ vi.mock("socket.io-client", async () => (await import("@/test/fake-socket")).soc
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   getAssignmentStatus: vi.fn(),
-  createAssignment: vi.fn()
+  createAssignment: vi.fn(),
+  regenerateAssignment: vi.fn()
 }));
 
 const statusMock = vi.mocked(getAssignmentStatus);
 const createMock = vi.mocked(createAssignment);
+const regenerateMock = vi.mocked(regenerateAssignment);
 
 const respond = (overrides: Partial<AssignmentStatusResponse>) =>
   statusMock.mockResolvedValue({ assignmentId: "a1", status: "pending", progress: 0, message: "", error: "", ...overrides });
@@ -41,6 +43,8 @@ beforeEach(async () => {
   fakeSocket.reset();
   navigation.push.mockReset();
   navigation.replace.mockReset();
+  createMock.mockReset();
+  regenerateMock.mockReset();
   useAssessmentStore.setState({
     current: null,
     notifications: [],
@@ -191,9 +195,9 @@ describe("RunView", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it("shows the failure and resubmits the brief on Try again", async () => {
+  it("shows the failure and tries the same paper again on Try again", async () => {
     respond({ status: "failed", progress: 100, error: "OpenRouter request failed with 429" });
-    createMock.mockResolvedValue({ assignmentId: "b2", jobId: "job-2" });
+    regenerateMock.mockResolvedValue({ assignmentId: "a1", jobId: "job-2" });
     const user = userEvent.setup();
     render(<RunView assignmentId="a1" />);
 
@@ -203,24 +207,83 @@ describe("RunView", () => {
     expect(screen.getByRole("link", { name: "Edit brief" })).toHaveAttribute("href", "/assignments/new?from=a1");
     expect(navigation.replace).not.toHaveBeenCalled();
 
+    respond({ status: "pending", message: "Generation job queued" });
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(createMock).toHaveBeenCalledTimes(1);
-    expect(createMock.mock.calls[0][0].get("title")).toBe("Electricity and circuits");
-    expect(navigation.push).toHaveBeenCalledWith("/assignments/b2/status");
-    expect(useAssessmentStore.getState().assignments[0]).toMatchObject({ id: "b2", status: "pending" });
+    expect(regenerateMock).toHaveBeenCalledWith("a1");
+    expect(createMock).not.toHaveBeenCalled();
+    // The same paper, on the same page: back in the queue, with the skeleton again.
+    expect(await screen.findByText("Writing starts in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText("Writing stopped")).not.toBeInTheDocument();
+    expect(screen.getByTestId("paper-skeleton")).toBeInTheDocument();
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(useAssessmentStore.getState().assignments).toEqual([
+      expect.objectContaining({ id: "a1", status: "pending", runId: "job-2" })
+    ]);
   });
 
-  it("opens the form instead of resubmitting when the brief had a file", async () => {
-    useAssessmentStore.setState({ assignments: [makeSummary({ id: "a1", fileName: "notes.pdf" })] });
+  it("tries a paper with an attached file again directly, without the form", async () => {
+    useAssessmentStore.setState({ assignments: [makeSummary({ id: "a1", fileName: "notes.pdf", status: "failed" })] });
     respond({ status: "failed", error: "boom" });
+    regenerateMock.mockResolvedValue({ assignmentId: "a1", jobId: "job-2" });
     const user = userEvent.setup();
     render(<RunView assignmentId="a1" />);
 
     await user.click(await screen.findByRole("button", { name: "Try again" }));
 
+    expect(regenerateMock).toHaveBeenCalledWith("a1");
     expect(createMock).not.toHaveBeenCalled();
-    expect(navigation.push).toHaveBeenCalledWith("/assignments/new?from=a1");
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("offers Try again for a failed paper this browser has no brief for", async () => {
+    useAssessmentStore.setState({ assignments: [] });
+    respond({ status: "failed", error: "boom" });
+    regenerateMock.mockRejectedValue(new ApiError(409, "This paper is still being written"));
+    const user = userEvent.setup();
+    render(<RunView assignmentId="a1" />);
+
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(regenerateMock).toHaveBeenCalledWith("a1");
+    expect(screen.getByRole("link", { name: "Start a new paper" })).toHaveAttribute("href", "/assignments/new");
+    expect(screen.getByText("Writing stopped")).toBeInTheDocument();
+  });
+
+  it("lands on the paper again when a regenerated run completes", async () => {
+    respond({ status: "processing", progress: 25 });
+    render(<RunView assignmentId="a1" />);
+    await screen.findByRole("progressbar");
+
+    act(() => fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} }));
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
+
+    // Regenerated while this page is still mounted: a new run of the same id.
+    act(() => useAssessmentStore.getState().restartAssignment("a1", "job-2"));
+    expect(screen.getByText("Writing starts in a moment.")).toBeInTheDocument();
+    act(() =>
+      fakeSocket.trigger("jobProgress", { assignmentId: "a1", status: "processing", progress: 25, message: "Writing questions", error: "" })
+    );
+    act(() => fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} }));
+
+    expect(navigation.replace).toHaveBeenCalledTimes(2);
+    expect(navigation.replace).toHaveBeenLastCalledWith("/assignments/a1");
+  });
+
+  it("lands on the paper after a regenerate from the paper page (a fresh mount)", async () => {
+    useAssessmentStore.setState({ assignments: [makeSummary({ id: "a1", status: "completed", runId: "job-1" })] });
+    useAssessmentStore.getState().restartAssignment("a1", "job-2");
+    respond({ status: "pending", message: "Generation job queued" });
+    render(<RunView assignmentId="a1" />);
+
+    expect(await screen.findByText("Writing starts in a moment.")).toBeInTheDocument();
+    expect(screen.getByTestId("paper-skeleton")).toBeInTheDocument();
+    expect(navigation.replace).not.toHaveBeenCalled();
+
+    act(() => fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} }));
+
+    expect(navigation.replace).toHaveBeenCalledWith("/assignments/a1");
+    expect(useAssessmentStore.getState().notifications.map((item) => item.id)).toEqual(["a1:job-2:completed"]);
   });
 
   it("reads a bare class number as a class in the brief", async () => {

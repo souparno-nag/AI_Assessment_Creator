@@ -3,12 +3,21 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PapersView } from "@/components/papers/PapersView";
 import { Toaster } from "@/components/shell/Toaster";
+import { regenerateAssignment } from "@/lib/api";
 import { useAssessmentStore } from "@/store/assessment-store";
 import { useToastStore } from "@/store/toast-store";
 import { makeSummary } from "@/test/factories";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/assignments" }));
+const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => navigation, usePathname: () => "/assignments" }));
 vi.mock("socket.io-client", async () => (await import("@/test/fake-socket")).socketIoClientMock);
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  regenerateAssignment: vi.fn()
+}));
+
+const regenerateMock = vi.mocked(regenerateAssignment);
 
 const papers = [
   makeSummary({ id: "p1", title: "Electricity and circuits", status: "completed" }),
@@ -36,6 +45,8 @@ const rowTitles = () =>
 
 beforeEach(() => {
   useToastStore.setState({ toast: null });
+  navigation.push.mockReset();
+  regenerateMock.mockReset();
 });
 
 describe("PapersView", () => {
@@ -54,6 +65,24 @@ describe("PapersView", () => {
     expect(screen.getByRole("link", { name: "Progress of Fractions" })).toHaveAttribute("href", "/assignments/p2/status");
     expect(screen.getByRole("button", { name: "Try The French Revolution again" })).toBeInTheDocument();
     expect(screen.getByText(/Mathematics, Grade 6\. 15 questions, 20 marks\. Due/)).toBeInTheDocument();
+  });
+
+  it("tries a failed paper again on the same id and follows its progress", async () => {
+    regenerateMock.mockResolvedValue({ assignmentId: "p3", jobId: "job-2" });
+    const user = await renderList();
+
+    await user.click(screen.getByRole("button", { name: "Try The French Revolution again" }));
+
+    expect(regenerateMock).toHaveBeenCalledWith("p3");
+    expect(navigation.push).toHaveBeenCalledWith("/assignments/p3/status");
+    const state = useAssessmentStore.getState();
+    expect(state.assignments).toHaveLength(3);
+    expect(state.assignments.find((item) => item.id === "p3")).toMatchObject({ status: "pending", runId: "job-2" });
+    // Back in flight, the row offers its progress instead.
+    expect(screen.getByRole("link", { name: "Progress of The French Revolution" })).toHaveAttribute(
+      "href",
+      "/assignments/p3/status"
+    );
   });
 
   it("searches and filters, and can reset both", async () => {

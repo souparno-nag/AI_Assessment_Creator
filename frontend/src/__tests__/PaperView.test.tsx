@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaperView } from "@/components/paper/PaperView";
-import { ApiError, createAssignment, getAssignmentOutput } from "@/lib/api";
+import { ApiError, createAssignment, getAssignmentOutput, regenerateAssignment } from "@/lib/api";
 import { STORAGE_KEY, useAssessmentStore } from "@/store/assessment-store";
+import { useToastStore } from "@/store/toast-store";
 import { makeSummary } from "@/test/factories";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -15,11 +16,13 @@ vi.mock("@/lib/paper-pdf", () => pdf);
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   getAssignmentOutput: vi.fn(),
-  createAssignment: vi.fn()
+  createAssignment: vi.fn(),
+  regenerateAssignment: vi.fn()
 }));
 
 const outputMock = vi.mocked(getAssignmentOutput);
 const createMock = vi.mocked(createAssignment);
+const regenerateMock = vi.mocked(regenerateAssignment);
 
 const generatedPaper = {
   sections: [
@@ -37,6 +40,9 @@ const generatedPaper = {
 
 beforeEach(async () => {
   navigation.push.mockReset();
+  regenerateMock.mockReset();
+  createMock.mockReset();
+  useToastStore.setState({ toast: null });
   useAssessmentStore.setState({
     assignments: [makeSummary({ id: "a1", status: "completed" })],
     notifications: [],
@@ -339,17 +345,70 @@ describe("PaperView", () => {
     });
   });
 
-  it("regenerates from the stored brief and offers Edit brief", async () => {
-    outputMock.mockResolvedValue({ assignmentId: "a1", status: "completed", generatedPaper });
-    createMock.mockResolvedValue({ assignmentId: "a2", jobId: "j2" });
-    const user = userEvent.setup();
-    render(<PaperView assignmentId="a1" />);
+  describe("regenerate", () => {
+    it("writes the same paper again: the endpoint, a restart in the store, then its progress page", async () => {
+      useAssessmentStore.setState({
+        assignments: [
+          makeSummary({
+            id: "a1",
+            status: "completed",
+            runId: "j1",
+            fileName: "notes.pdf",
+            finishedAt: "2030-01-01T09:01:00.000Z",
+            durationMinutes: 60
+          })
+        ]
+      });
+      let finish: (value: { assignmentId: string; jobId: string }) => void = () => {};
+      regenerateMock.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      const user = userEvent.setup();
+      await showPaper();
 
-    expect(await screen.findByRole("link", { name: "Edit brief" })).toHaveAttribute("href", "/assignments/new?from=a1");
-    await user.click(screen.getByRole("button", { name: "Regenerate" }));
+      expect(screen.getByRole("link", { name: "Edit brief" })).toHaveAttribute("href", "/assignments/new?from=a1");
+      await user.click(screen.getByRole("button", { name: "Regenerate" }));
 
-    expect(createMock).toHaveBeenCalledTimes(1);
-    expect(navigation.push).toHaveBeenCalledWith("/assignments/a2/status");
+      // In flight: the button waits with a spinner.
+      expect(screen.getByRole("button", { name: "Regenerate" })).toBeDisabled();
+      finish({ assignmentId: "a1", jobId: "j2" });
+
+      await vi.waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/assignments/a1/status"));
+      expect(regenerateMock).toHaveBeenCalledWith("a1");
+      // A file and the stored brief no longer matter: no new paper, no form.
+      expect(createMock).not.toHaveBeenCalled();
+      const [summary] = useAssessmentStore.getState().assignments;
+      expect(useAssessmentStore.getState().assignments).toHaveLength(1);
+      expect(summary).toMatchObject({ id: "a1", status: "pending", runId: "j2", durationMinutes: 60 });
+      expect(summary.finishedAt).toBeUndefined();
+    });
+
+    it.each([
+      ["a paper that is still being written", new ApiError(409, "This paper is still being written"), "This paper is still being written"],
+      ["no connection", new ApiError(0, "offline"), "Could not reach the server. Check your connection and try again."]
+    ])("shows a toast and stays put on %s", async (_case, error, message) => {
+      regenerateMock.mockRejectedValue(error);
+      const user = userEvent.setup();
+      await showPaper();
+
+      await user.click(screen.getByRole("button", { name: "Regenerate" }));
+
+      await vi.waitFor(() => expect(useToastStore.getState().toast?.message).toBe(message));
+      expect(navigation.push).not.toHaveBeenCalled();
+      expect(useAssessmentStore.getState().assignments[0].status).toBe("completed");
+      expect(screen.getByRole("button", { name: "Regenerate" })).toBeEnabled();
+    });
+
+    it("is offered for a paper this browser has no brief for, and leaves the list alone", async () => {
+      useAssessmentStore.setState({ assignments: [] });
+      regenerateMock.mockResolvedValue({ assignmentId: "a1", jobId: "j2" });
+      const user = userEvent.setup();
+      await showPaper();
+
+      expect(screen.queryByRole("link", { name: "Edit brief" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Regenerate" }));
+
+      await vi.waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/assignments/a1/status"));
+      expect(useAssessmentStore.getState().assignments).toEqual([]);
+    });
   });
 
   it("points to progress when the paper isn't ready", async () => {

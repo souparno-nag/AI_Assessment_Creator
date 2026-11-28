@@ -4,13 +4,13 @@ import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
 import { calculateTotals, classPhrase, plural } from "@/lib/assignment-form";
 import { formatSent, formatShortDate } from "@/lib/date";
-import { useResubmit } from "@/lib/use-resubmit";
+import { useRegenerate } from "@/lib/use-regenerate";
 import type { AssignmentSummary } from "@/types/assignment";
 import { PaperMenu, paperHref } from "./PaperMenu";
 import { STATUS_LABELS, StatusGlyph } from "./StatusGlyph";
 
 export function PaperRow({ paper }: { paper: AssignmentSummary }) {
-  const { resubmit, pendingId } = useResubmit();
+  const { regenerate, pendingId } = useRegenerate();
   const { totalQuestions, totalMarks } = calculateTotals(paper.questionTypes);
   const retrying = pendingId === paper.id;
 
@@ -41,7 +41,7 @@ export function PaperRow({ paper }: { paper: AssignmentSummary }) {
             type="button"
             className="btn-ghost"
             disabled={retrying}
-            onClick={() => void resubmit(paper.id)}
+            onClick={() => void regenerate(paper.id)}
             aria-label={`Try ${paper.title} again`}
           >
             {retrying ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}

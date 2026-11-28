@@ -264,19 +264,6 @@ export type AssignmentSubmission = Omit<AssignmentFormValues, "dueDate" | "quest
   questionTypes: QuestionTypeInput[];
 };
 
-/** A stored brief as a submission, for Regenerate and Try again (files are not kept). */
-export function submissionFromSummary(summary: AssignmentSummary): AssignmentSubmission {
-  return {
-    subject: summary.subject,
-    class: summary.class,
-    topic: summary.topic,
-    file: null,
-    dueDate: summary.dueDate,
-    questionTypes: summary.questionTypes,
-    additionalInstructions: summary.instructions
-  };
-}
-
 /** Builds the multipart body expected by `POST /api/assignments`. */
 export function buildAssignmentFormData(values: AssignmentSubmission): FormData {
   const formData = new FormData();

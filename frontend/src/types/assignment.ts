@@ -59,7 +59,8 @@ export type JobProgressEvent = {
 
 /**
  * What the browser keeps for each paper. The backend has no list endpoint yet, so the
- * brief is stored too: Duplicate, Edit brief and Regenerate are built from it.
+ * brief is stored too: Duplicate and Edit brief are built from it. Regenerate isn't: the
+ * server keeps the brief.
  */
 export type AssignmentSummary = {
   id: string;

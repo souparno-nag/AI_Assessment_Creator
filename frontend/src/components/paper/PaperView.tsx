@@ -18,7 +18,7 @@ import {
   type Difficulty,
   type Paper
 } from "@/lib/paper";
-import { useResubmit } from "@/lib/use-resubmit";
+import { useRegenerate } from "@/lib/use-regenerate";
 import { useAssessmentStore, useStoreHydrated } from "@/store/assessment-store";
 import { showToast } from "@/store/toast-store";
 import type { AssignmentStatus } from "@/types/assignment";
@@ -151,7 +151,7 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
   const [downloadingKey, setDownloadingKey] = useState(false);
   // Answers stay out of the page until the teacher asks for them.
   const [showKey, setShowKey] = useState(false);
-  const { resubmit, pendingId } = useResubmit();
+  const { regenerate: regeneratePaper, pendingId } = useRegenerate();
 
   useEffect(() => {
     let cancelled = false;
@@ -191,12 +191,13 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
   }, [assignmentId, attempt]);
 
   const title = summary?.title ?? "Question paper";
-  const regenerate = summary ? (
+  // The server keeps the brief, so any paper that loaded can be written again.
+  const regenerate = (
     <button
       type="button"
       className="btn-ghost"
       disabled={pendingId === assignmentId}
-      onClick={() => void resubmit(assignmentId)}
+      onClick={() => void regeneratePaper(assignmentId)}
     >
       {pendingId === assignmentId ? (
         <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -205,7 +206,7 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
       )}
       Regenerate
     </button>
-  ) : null;
+  );
 
   if (state.kind === "loading") {
     return (
