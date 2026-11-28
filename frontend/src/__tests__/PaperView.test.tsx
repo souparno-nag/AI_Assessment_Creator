@@ -81,6 +81,23 @@ describe("PaperView", () => {
     expect(screen.getByText("State Ohm's law.").closest("ol")).toHaveAttribute("start", "3");
   });
 
+  it("gives each difficulty badge its own signal-bars icon, hidden from screen readers", async () => {
+    await showPaper();
+
+    for (const [label, icon] of [
+      ["Easy", "lucide-signal-low"],
+      ["Moderate", "lucide-signal-medium"],
+      ["Hard", "lucide-signal-high"]
+    ]) {
+      const badge = screen.getByText(label);
+      // The label is unchanged; the icon adds no text.
+      expect(badge).toHaveTextContent(new RegExp(`^${label}$`));
+      const svg = badge.querySelector("svg");
+      expect(svg).toHaveClass(icon);
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
   describe("school name", () => {
     it("starts from the deployment's default", async () => {
       vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");

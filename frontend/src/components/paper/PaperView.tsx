@@ -2,7 +2,21 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CircleAlert, Download, Eye, EyeOff, FileSearch, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  CircleAlert,
+  Download,
+  Eye,
+  EyeOff,
+  FileSearch,
+  LoaderCircle,
+  RefreshCw,
+  RotateCcw,
+  SignalHigh,
+  SignalLow,
+  SignalMedium,
+  type LucideIcon
+} from "lucide-react";
 import { ApiError, describeApiError, getAssignmentOutput } from "@/lib/api";
 import { classPhrase } from "@/lib/assignment-form";
 import { cn } from "@/lib/cn";
@@ -37,11 +51,26 @@ const DIFFICULTY_STYLES: Record<Difficulty, string> = {
   hard: "bg-hard-soft text-hard"
 };
 
+/** Rising signal bars, so the level reads by shape as well as colour. */
+const DIFFICULTY_ICONS: Record<Difficulty, LucideIcon> = {
+  easy: SignalLow,
+  moderate: SignalMedium,
+  hard: SignalHigh
+};
+
 const STUDENT_FIELDS = ["Name", "Roll number", "Section"];
 
 function DifficultyTag({ level }: { level: Difficulty }) {
+  const Icon = DIFFICULTY_ICONS[level];
+
   return (
-    <span className={cn("whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12.5px] font-bold", DIFFICULTY_STYLES[level])}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full py-0.5 pl-2 pr-2.5 text-[12.5px] font-bold",
+        DIFFICULTY_STYLES[level]
+      )}
+    >
+      <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
       {DIFFICULTY_LABELS[level]}
     </span>
   );
