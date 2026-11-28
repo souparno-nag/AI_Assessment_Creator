@@ -13,12 +13,15 @@ const renderer = vi.hoisted(() => ({
 vi.mock("@react-pdf/renderer", async () => {
   const { createElement: h } = await import("react");
   const block = ({ children }: { children?: React.ReactNode }) => h("div", null, children);
+  // Views keep their (flattened) style, so drawings such as the difficulty meter can be read.
+  const view = ({ children, style }: { children?: React.ReactNode; style?: object | object[] }) =>
+    h("div", { "data-style": JSON.stringify(Object.assign({}, ...[style ?? {}].flat())) }, children);
   const text = ({ children }: { children?: React.ReactNode }) => h("span", null, children);
 
   return {
     Document: block,
     Page: block,
-    View: block,
+    View: view,
     Text: text,
     StyleSheet: { create: <T,>(styles: T) => styles },
     Font: { register: renderer.register },
@@ -149,6 +152,48 @@ describe("question paper PDF", () => {
     expect(text).not.toContain("a metal");
     expect(text).not.toMatch(/^7$/m);
     expect(text).not.toContain("Answer key");
+  });
+});
+
+describe("difficulty meter", () => {
+  /** Each meter's bar colours: a row of exactly three coloured bars. */
+  const metersOf = (element: React.ReactElement) => {
+    const page = new DOMParser().parseFromString(renderToStaticMarkup(element), "text/html");
+    const style = (node: Element) => JSON.parse(node.getAttribute("data-style") ?? "{}");
+
+    return Array.from(page.querySelectorAll("div[data-style]"))
+      .filter((node) => node.children.length === 3 && Array.from(node.children).every((bar) => style(bar).backgroundColor))
+      .map((node) => Array.from(node.children).map((bar) => ({ color: style(bar).backgroundColor, height: style(bar).height })));
+  };
+
+  it("draws three rising bars before each level, 1, 2 or 3 filled in its colour", async () => {
+    const { DIFFICULTY_COLORS, METER_EMPTY_COLOR, PaperDocument } = await import("@/lib/paper-pdf");
+    const meters = metersOf(createElement(PaperDocument, { paper: answered, meta }));
+
+    expect(meters.map((bars) => bars.map((bar) => bar.color))).toEqual([
+      [DIFFICULTY_COLORS.easy, METER_EMPTY_COLOR, METER_EMPTY_COLOR],
+      [DIFFICULTY_COLORS.moderate, DIFFICULTY_COLORS.moderate, METER_EMPTY_COLOR],
+      [DIFFICULTY_COLORS.hard, DIFFICULTY_COLORS.hard, DIFFICULTY_COLORS.hard]
+    ]);
+    for (const bars of meters) {
+      expect(bars[0].height).toBeLessThan(bars[1].height);
+      expect(bars[1].height).toBeLessThan(bars[2].height);
+    }
+  });
+
+  it("keeps the label and marks as text, and draws no meter without a difficulty", async () => {
+    const { PaperDocument } = await import("@/lib/paper-pdf");
+    const element = createElement(PaperDocument, { paper: answered, meta });
+    const text = textOf(element);
+
+    expect(text).toEqual(expect.arrayContaining(["Easy", "Moderate", "Hard", "[1]", "[3]"]));
+
+    const unrated: Paper = {
+      ...paper,
+      sections: [{ ...paper.sections[0], questions: [{ ...paper.sections[0].questions[0], difficulty: null }] }]
+    };
+    expect(metersOf(createElement(PaperDocument, { paper: unrated, meta }))).toEqual([]);
+    expect(textOf(createElement(PaperDocument, { paper: unrated, meta }))).toContain("[1]");
   });
 });
 

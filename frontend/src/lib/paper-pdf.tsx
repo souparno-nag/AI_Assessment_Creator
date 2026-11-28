@@ -30,6 +30,16 @@ export const DIFFICULTY_COLORS: Record<Difficulty, string> = {
   hard: "#A8161B"
 };
 
+/** How many of the meter's three bars each level fills, as the page's signal-bars icons. */
+export const DIFFICULTY_BARS: Record<Difficulty, number> = {
+  easy: 1,
+  moderate: 2,
+  hard: 3
+};
+/** The bars a level doesn't fill. */
+export const METER_EMPTY_COLOR = "#D9D6E6";
+const METER_BAR_HEIGHTS = [4, 6, 8];
+
 /**
  * The PDF's built-in fonts only cover basic Latin, so √, π, ∠, ≤, ² and Greek letters
  * dropped out of maths and science papers. DejaVu Sans (public/fonts, permissive licence)
@@ -75,9 +85,31 @@ const styles = StyleSheet.create({
   option: { marginTop: 2, marginLeft: 4 },
   answer: { flexDirection: "row", marginBottom: 6 },
   noAnswer: { color: "#625E7C" },
-  side: { width: 90, textAlign: "right", fontSize: 9.5, color: "#625E7C" },
+  // Sits on the question's first line, with the meter centred on the label.
+  side: { width: 100, alignSelf: "flex-start", flexDirection: "row", justifyContent: "flex-end", alignItems: "center" },
+  sideText: { fontSize: 9.5, color: "#625E7C" },
+  marksAfterLevel: { marginLeft: 8 },
+  meter: { flexDirection: "row", alignItems: "flex-end", height: 8, marginRight: 3 },
+  meterBar: { width: 2.2, marginLeft: 1, borderRadius: 0.5 },
   footer: { position: "absolute", bottom: 28, left: 52, right: 52, fontSize: 8.5, color: "#9A97B0", textAlign: "center" }
 });
+
+/** Three bars of rising height, the first 1, 2 or 3 filled in the level's colour. */
+function DifficultyMeter({ level }: { level: Difficulty }) {
+  return (
+    <View style={styles.meter}>
+      {METER_BAR_HEIGHTS.map((height, index) => (
+        <View
+          key={index}
+          style={[
+            styles.meterBar,
+            { height, backgroundColor: index < DIFFICULTY_BARS[level] ? DIFFICULTY_COLORS[level] : METER_EMPTY_COLOR }
+          ]}
+        />
+      ))}
+    </View>
+  );
+}
 
 /** School, title, then Subject, Class, Time allowed, Maximum marks and Questions, as on the page. */
 function PaperHeader({ paper, meta, title }: { paper: Paper; meta: PaperMeta; title: string }) {
@@ -138,15 +170,21 @@ export function PaperDocument({ paper, meta }: { paper: Paper; meta: PaperMeta }
                       </Text>
                     ))}
                   </View>
-                  <Text style={styles.side}>
+                  <View style={styles.side}>
                     {question.difficulty ? (
-                      <Text style={{ color: DIFFICULTY_COLORS[question.difficulty] }}>
-                        {DIFFICULTY_LABELS[question.difficulty]}
+                      <>
+                        <DifficultyMeter level={question.difficulty} />
+                        <Text style={[styles.sideText, { color: DIFFICULTY_COLORS[question.difficulty] }]}>
+                          {DIFFICULTY_LABELS[question.difficulty]}
+                        </Text>
+                      </>
+                    ) : null}
+                    {question.marks !== null ? (
+                      <Text style={question.difficulty ? [styles.sideText, styles.marksAfterLevel] : styles.sideText}>
+                        [{question.marks}]
                       </Text>
                     ) : null}
-                    {question.difficulty && question.marks !== null ? "   " : null}
-                    {question.marks !== null ? `[${question.marks}]` : null}
-                  </Text>
+                  </View>
                 </View>
               ))}
             </View>
