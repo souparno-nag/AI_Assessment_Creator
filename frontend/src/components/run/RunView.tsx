@@ -192,11 +192,13 @@ function StepDot({ state }: { state: StepState }) {
     <span
       aria-hidden="true"
       className={cn(
-        "relative z-[1] grid h-[26px] w-[26px] place-items-center rounded-full border-2 bg-surface",
+        // One background class per state: `bg-surface` comes after `bg-bad` in the CSS, so a shared
+        // base fill would leave the failed dot white (and its white × invisible).
+        "relative z-[1] grid h-[26px] w-[26px] place-items-center rounded-full border-2",
         state === "done" && "border-violet bg-violet text-white",
-        state === "now" && "border-spark",
+        state === "now" && "border-spark bg-surface",
         state === "fail" && "border-bad bg-bad text-white",
-        state === "todo" && "border-line"
+        state === "todo" && "border-line bg-surface"
       )}
     >
       {state === "done" ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}

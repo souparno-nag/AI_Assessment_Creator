@@ -177,6 +177,10 @@ describe("RunView", () => {
     act(() => fakeSocket.trigger("jobFailed", { assignmentId: "a1", error: "OpenRouter request failed with 402" }));
 
     expect(screen.getByText("Writing stopped")).toBeInTheDocument();
+    // The failed step's dot is filled red, so its white × shows.
+    const dot = screen.getByText("Writing stopped").closest("li")?.querySelector("span[aria-hidden]");
+    expect(dot).toHaveClass("bg-bad");
+    expect(dot).not.toHaveClass("bg-surface");
     expect(
       screen.getByText("The AI service account has run out of credit. Whoever runs Prashna needs to add credit, then try again.")
     ).toBeInTheDocument();
