@@ -18,6 +18,12 @@ export type CreateAssignmentResponse = {
   jobId: string;
 };
 
+/** A new run of the same paper: same id, new job. */
+export type RegenerateAssignmentResponse = {
+  assignmentId: string;
+  jobId: string;
+};
+
 export type AssignmentStatusResponse = {
   assignmentId: string;
   status: AssignmentStatus;
@@ -73,6 +79,8 @@ export type AssignmentSummary = {
   fileName: string | null;
   /** The teacher's time allowed for this paper, in minutes. Unset means the default from its marks. */
   durationMinutes?: number;
+  /** The job id of the paper's latest run. Regenerate starts a new run on the same paper. */
+  runId?: string;
   /** First time the browser saw the job writing. */
   startedAt?: string;
   /** First time the browser saw the job finish or fail. */
@@ -81,7 +89,10 @@ export type AssignmentSummary = {
 };
 
 export type PaperNotification = {
-  /** `<assignmentId>:<kind>`, so each outcome is announced once. */
+  /**
+   * `<assignmentId>:<runId>:<kind>`, so each run's outcome is announced once. Papers stored
+   * before runs were tracked use `<assignmentId>:<kind>`.
+   */
   id: string;
   assignmentId: string;
   kind: "completed" | "failed";

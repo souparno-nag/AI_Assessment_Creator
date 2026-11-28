@@ -92,10 +92,11 @@ export function BriefForm({ initial, basedOn }: BriefFormProps) {
     setFormError(null);
 
     try {
-      const { assignmentId } = await createAssignment(buildAssignmentFormData(submitted));
+      const { assignmentId, jobId } = await createAssignment(buildAssignmentFormData(submitted));
 
       addAssignment({
         id: assignmentId,
+        runId: jobId,
         title: buildAssignmentTitle(submitted.subject, submitted.class, submitted.topic),
         topic: submitted.topic,
         subject: submitted.subject,

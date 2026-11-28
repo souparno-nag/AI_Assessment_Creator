@@ -58,6 +58,11 @@ type AssessmentState = {
   /** Sets one paper's time allowed; `null` goes back to the default from its marks. */
   setPaperDuration: (id: string, minutes: number | null) => void;
   setCurrentStatus: (update: CurrentStatusUpdate) => void;
+  /**
+   * A regenerate started a new run (`runId`) of a finished paper: back to queued, on purpose
+   * past the guard that keeps late updates from moving a finished paper backwards.
+   */
+  restartAssignment: (id: string, runId: string) => void;
   refreshStatus: (assignmentId: string) => Promise<void>;
   connectSocket: () => void;
   /** Follows every paper that is still queued or writing, so the bell hears when it ends. */
@@ -76,6 +81,10 @@ const isTerminal = (status: AssignmentStatus | null | undefined) =>
  *  response or progress event). */
 const isStale = (previous: AssignmentStatus | null | undefined, incoming: AssignmentStatus | null | undefined) =>
   isTerminal(previous) && !!incoming && !isTerminal(incoming);
+
+/** Each run of a paper announces its own outcome. */
+const notificationId = (item: AssignmentSummary, kind: PaperNotification["kind"]) =>
+  item.runId ? `${item.id}:${item.runId}:${kind}` : `${item.id}:${kind}`;
 
 /** A late `/status` response must not move a finished job back to pending/processing. */
 function nextStatus(
@@ -206,7 +215,7 @@ export const useAssessmentStore = create<AssessmentState>()(
                   next.finishedAt = item.finishedAt ?? now;
                   next.error = status === "failed" ? patch.error ?? item.error : undefined;
                   created.push({
-                    id: `${assignmentId}:${status}`,
+                    id: notificationId(item, status),
                     assignmentId,
                     kind: status,
                     title: item.title,
@@ -245,6 +254,34 @@ export const useAssessmentStore = create<AssessmentState>()(
             }
           }
         },
+
+        restartAssignment: (id, runId) =>
+          set((state) => ({
+            assignments: state.assignments.map((item) => {
+              if (item.id !== id) {
+                return item;
+              }
+
+              // The same paper: its brief and time allowed stay.
+              const next: AssignmentSummary = { ...item, status: "pending", runId };
+              delete next.startedAt;
+              delete next.finishedAt;
+              delete next.error;
+              return next;
+            }),
+            current:
+              state.current?.assignmentId === id
+                ? {
+                    ...state.current,
+                    status: "pending",
+                    progress: 0,
+                    message: "Generation job queued",
+                    error: null,
+                    notFound: false,
+                    loadError: null
+                  }
+                : state.current
+          })),
 
         refreshStatus: async (assignmentId) => {
           try {

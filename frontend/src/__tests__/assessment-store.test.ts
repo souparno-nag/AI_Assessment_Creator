@@ -329,6 +329,123 @@ describe("assessment store", () => {
     expect(useAssessmentStore.getState().notifications.every((item) => !item.unread)).toBe(true);
   });
 
+  describe("regenerating a paper in place", () => {
+    it("restartAssignment puts a finished paper back in the queue, and the watched one too", async () => {
+      const store = useAssessmentStore.getState();
+      store.addAssignment(
+        makeSummary({
+          id: "a1",
+          status: "completed",
+          runId: "run-1",
+          durationMinutes: 45,
+          startedAt: "2030-01-01T09:00:05.000Z",
+          finishedAt: "2030-01-01T09:00:30.000Z"
+        })
+      );
+      store.addAssignment(makeSummary({ id: "a2", status: "failed", error: "boom" }));
+      statusMock.mockResolvedValue(statusResponse("a1", "completed", 100));
+      await store.watchAssignment("a1");
+      expect(useAssessmentStore.getState().current?.status).toBe("completed");
+
+      store.restartAssignment("a1", "run-2");
+
+      const state = useAssessmentStore.getState();
+      const a1 = state.assignments.find((item) => item.id === "a1");
+      expect(a1).toMatchObject({ status: "pending", runId: "run-2", durationMinutes: 45, title: "Electricity and circuits" });
+      expect(a1).not.toHaveProperty("startedAt");
+      expect(a1).not.toHaveProperty("finishedAt");
+      expect(a1).not.toHaveProperty("error");
+      expect(state.current).toEqual({
+        assignmentId: "a1",
+        status: "pending",
+        progress: 0,
+        message: "Generation job queued",
+        error: null,
+        notFound: false,
+        loadError: null
+      });
+
+      // A failed paper that isn't watched: only its list entry changes.
+      store.restartAssignment("a2", "run-3");
+      const after = useAssessmentStore.getState();
+      expect(after.assignments.find((item) => item.id === "a2")).toMatchObject({ status: "pending", runId: "run-3" });
+      expect(after.assignments.find((item) => item.id === "a2")).not.toHaveProperty("error");
+      expect(after.current?.assignmentId).toBe("a1");
+    });
+
+    it("leaves the list alone for a paper this browser doesn't know", () => {
+      useAssessmentStore.getState().addAssignment(makeSummary({ id: "a1", status: "completed" }));
+
+      useAssessmentStore.getState().restartAssignment("elsewhere", "run-2");
+
+      expect(useAssessmentStore.getState().assignments).toEqual([makeSummary({ id: "a1", status: "completed" })]);
+    });
+
+    it("a late /status after a restart still can't undo the new run once it completes", async () => {
+      const store = useAssessmentStore.getState();
+      store.addAssignment(makeSummary({ id: "a1", status: "completed", runId: "run-1" }));
+      statusMock.mockResolvedValue(statusResponse("a1", "completed", 100));
+      await store.watchAssignment("a1");
+
+      store.restartAssignment("a1", "run-2");
+      fakeSocket.trigger("jobProgress", { assignmentId: "a1", status: "processing", progress: 25, message: "Writing questions", error: "" });
+      expect(useAssessmentStore.getState().current).toMatchObject({ status: "processing", progress: 25 });
+
+      fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} });
+      // A poll sent while the new run was writing answers late.
+      store.setCurrentStatus({ assignmentId: "a1", status: "processing", progress: 25, message: "Writing questions" });
+
+      const state = useAssessmentStore.getState();
+      expect(state.current).toMatchObject({ status: "completed", progress: 100 });
+      expect(state.assignments[0].status).toBe("completed");
+    });
+
+    it("announces each run's outcome, so a second completion gets its own notification", () => {
+      const store = useAssessmentStore.getState();
+      store.addAssignment(makeSummary({ id: "a1", runId: "run-1", title: "Light" }));
+      store.connectSocket();
+
+      fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} });
+      store.restartAssignment("a1", "run-2");
+      fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} });
+      // The same run is still only announced once.
+      fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} });
+
+      expect(useAssessmentStore.getState().notifications.map((item) => item.id)).toEqual([
+        "a1:run-2:completed",
+        "a1:run-1:completed"
+      ]);
+      expect(useToastStore.getState().toast?.message).toBe("Light is ready.");
+    });
+
+    it("keeps the old notification ids for papers stored without a run, and still loads them", async () => {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          state: {
+            assignments: [makeSummary({ id: "old", status: "completed" })],
+            notifications: [
+              { id: "old:completed", assignmentId: "old", kind: "completed", title: "Electricity and circuits", at: "2030-01-01T00:00:00Z", unread: true }
+            ],
+            settings: { schoolName: "" }
+          }
+        })
+      );
+
+      await useAssessmentStore.persist.rehydrate();
+
+      expect(useAssessmentStore.getState().notifications).toEqual([
+        expect.objectContaining({ id: "old:completed", unread: true })
+      ]);
+
+      // A paper without a run id still names its outcomes the old way.
+      useAssessmentStore.getState().addAssignment(makeSummary({ id: "legacy" }));
+      useAssessmentStore.getState().setCurrentStatus({ assignmentId: "legacy", status: "failed", error: "boom", quiet: true });
+      expect(useAssessmentStore.getState().notifications[0].id).toBe("legacy:failed");
+    });
+  });
+
   it("unwatchAssignment clears the current paper", async () => {
     statusMock.mockResolvedValue(statusResponse("a1", "pending"));
     await useAssessmentStore.getState().watchAssignment("a1");

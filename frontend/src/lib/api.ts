@@ -2,7 +2,8 @@ import type {
   ApiIssue,
   AssignmentOutputResponse,
   AssignmentStatusResponse,
-  CreateAssignmentResponse
+  CreateAssignmentResponse,
+  RegenerateAssignmentResponse
 } from "@/types/assignment";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/+$/, "");
@@ -87,6 +88,14 @@ export function createAssignment(formData: FormData) {
     method: "POST",
     body: formData
   });
+}
+
+/** Writes the same paper again, from the brief and reference text the server kept. */
+export function regenerateAssignment(id: string) {
+  return request<RegenerateAssignmentResponse>(
+    `/api/assignments/${encodeURIComponent(id)}/regenerate`,
+    { method: "POST" }
+  );
 }
 
 export function getAssignmentStatus(id: string) {
