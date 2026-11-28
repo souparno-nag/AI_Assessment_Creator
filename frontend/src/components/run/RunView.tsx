@@ -6,11 +6,16 @@ import { Check, CircleAlert, FileSearch, LoaderCircle, Paperclip, RotateCcw, X }
 import { calculateTotals, classPhrase, describeQuestionMix, plural } from "@/lib/assignment-form";
 import { cn } from "@/lib/cn";
 import { formatDate, formatTime } from "@/lib/date";
+import { describeJobError } from "@/lib/job-errors";
 import { useResubmit } from "@/lib/use-resubmit";
 import { useAssessmentStore, useStoreHydrated, type CurrentAssignment } from "@/store/assessment-store";
 import type { AssignmentSummary } from "@/types/assignment";
 
 type StepState = "done" | "now" | "fail" | "todo";
+
+/** While a paper is queued or writing, re-check its status this often (the socket only
+ *  announces the end, so this shows retries and the start of writing). */
+export const STATUS_POLL_MS = 8000;
 
 type Step = {
   label: string;
@@ -57,18 +62,25 @@ function stepsFor(current: CurrentAssignment, paper: AssignmentSummary | undefin
   ];
 
   if (status === "failed") {
+    const failure = describeJobError(error || paper?.error);
     steps.push({
       label: "Writing stopped",
       state: "fail",
       time: paper?.finishedAt,
       body: (
-        <p className="mt-1 text-[14.5px] font-semibold text-bad">
-          {error || paper?.error || "The paper couldn't be written."}
-        </p>
+        <>
+          <p className="mt-1 text-[14.5px] font-semibold text-bad">
+            {failure.reason} {failure.advice}
+          </p>
+          {failure.detail ? <p className="mt-1 text-[13px] text-muted">Details: {failure.detail}</p> : null}
+        </>
       )
     });
     return steps;
   }
+
+  // Between attempts the worker keeps the paper "writing" and reports why the last try failed.
+  const retrying = status === "processing" && error ? describeJobError(error) : null;
 
   steps.push({
     label: "Writing questions",
@@ -77,7 +89,10 @@ function stepsFor(current: CurrentAssignment, paper: AssignmentSummary | undefin
     body:
       status === "processing" ? (
         <>
-          <p className="mt-1 text-[14.5px] text-muted">{message || "Drafting the questions."}</p>
+          <p className="mt-1 text-[14.5px] text-muted">
+            {retrying ? `${retrying.reason} ` : null}
+            {message || "Drafting the questions."}
+          </p>
           <div
             role="progressbar"
             aria-label="Writing progress"
@@ -137,6 +152,18 @@ export function RunView({ assignmentId }: { assignmentId: string }) {
     void watchAssignment(assignmentId);
     return () => unwatchAssignment();
   }, [assignmentId, watchAssignment, unwatchAssignment]);
+
+  const liveStatus = current?.status ?? null;
+  const inFlight = liveStatus === "pending" || liveStatus === "processing";
+
+  useEffect(() => {
+    if (!inFlight) {
+      return;
+    }
+
+    const timer = window.setInterval(() => void refreshStatus(assignmentId), STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [assignmentId, inFlight, refreshStatus]);
 
   const title = paper?.title ?? "This paper";
 

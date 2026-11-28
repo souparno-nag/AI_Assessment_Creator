@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { RunView } from "@/components/run/RunView";
+import { RunView, STATUS_POLL_MS } from "@/components/run/RunView";
 import { ApiError, createAssignment, getAssignmentStatus } from "@/lib/api";
 import { useAssessmentStore } from "@/store/assessment-store";
 import { fakeSocket } from "@/test/fake-socket";
@@ -33,6 +33,10 @@ beforeEach(async () => {
     assignments: [makeSummary({ id: "a1", instructions: "One hour paper" })]
   });
   await useAssessmentStore.persist.rehydrate();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("RunView", () => {
@@ -77,7 +81,8 @@ describe("RunView", () => {
     render(<RunView assignmentId="a1" />);
 
     expect(await screen.findByText("Writing stopped")).toBeInTheDocument();
-    expect(screen.getByText("OpenRouter request failed with 429")).toBeInTheDocument();
+    expect(screen.getByText("The AI service is busy right now. Try again in a minute.")).toBeInTheDocument();
+    expect(screen.getByText("Details: OpenRouter request failed with 429")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit brief" })).toHaveAttribute("href", "/assignments/new?from=a1");
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -106,6 +111,43 @@ describe("RunView", () => {
     render(<RunView assignmentId="a1" />);
 
     expect(await screen.findByText(/Write a Mathematics paper on Geometry for Class 9, due by/)).toBeInTheDocument();
+  });
+
+  it("re-checks the status while writing and explains a retry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    respond({ status: "processing", progress: 25, message: "Generating question paper" });
+    render(<RunView assignmentId="a1" />);
+    await screen.findByText("Generating question paper");
+    const callsBefore = statusMock.mock.calls.length;
+
+    respond({
+      status: "processing",
+      progress: 25,
+      message: "Trying again in 15 s. Attempt 2 of 3.",
+      error: "OpenRouter request failed with 429"
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(STATUS_POLL_MS);
+    });
+
+    expect(statusMock.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(
+      await screen.findByText("The AI service is busy right now. Trying again in 15 s. Attempt 2 of 3.")
+    ).toBeInTheDocument();
+  });
+
+  it("stops re-checking once the paper is ready", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    respond({ status: "completed", progress: 100 });
+    render(<RunView assignmentId="a1" />);
+    await screen.findByRole("link", { name: "Open paper" });
+    const callsBefore = statusMock.mock.calls.length;
+
+    await act(async () => {
+      vi.advanceTimersByTime(STATUS_POLL_MS * 2);
+    });
+
+    expect(statusMock.mock.calls.length).toBe(callsBefore);
   });
 
   it("shows not found for an unknown paper", async () => {
