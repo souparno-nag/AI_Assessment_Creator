@@ -232,6 +232,14 @@ export function formatDuration(minutes: number) {
 }
 
 /**
+ * How the class reads in the header: "Class 9" and "Grade 8" stand alone, while a value that
+ * doesn't name itself ("8th") gets a "Class:" label. Takes `classPhrase` wording.
+ */
+export function classHeading(phrase: string): { label: string | null; value: string } {
+  return /^[A-Za-z]/.test(phrase) ? { label: null, value: phrase } : { label: "Class", value: phrase };
+}
+
+/**
  * The school printed on the paper: the teacher's own, else the deployment's default
  * (`NEXT_PUBLIC_SCHOOL_NAME`). Empty when neither is set, and then the header leaves it out.
  */

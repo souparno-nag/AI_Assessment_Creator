@@ -131,6 +131,81 @@ describe("PaperView", () => {
     });
   });
 
+  describe("header", () => {
+    const marked = (marks: number) => ({ sections: [{ title: "A", questions: [{ prompt: "Q1", marks }] }] });
+
+    it("reads school, title, then subject, class, time allowed, maximum marks and questions", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");
+      useAssessmentStore.setState({ assignments: [makeSummary({ id: "a1", status: "completed", class: "9" })] });
+      await showPaper(marked(50));
+      const school = screen.getByRole("textbox", { name: "School name" });
+      const title = screen.getByRole("heading", { level: 1 });
+      const row = title.nextElementSibling as HTMLElement;
+      // A select's text is all of its options, so read the chosen one instead.
+      const items = Array.from(row.children).map((item) => {
+        const select = item.querySelector("select");
+        return select ? `Time allowed: ${select.selectedOptions[0].textContent}` : item.textContent;
+      });
+
+      expect(school).toHaveValue("Delhi Public School, Bokaro Steel City");
+      expect(school.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(title).toHaveTextContent("Electricity and circuits");
+      expect(items).toEqual(["Subject: Science", "Class 9", "Time allowed: 1 hour", "Maximum marks: 50", "Questions: 1"]);
+    });
+
+    it("labels a class that doesn't name itself", async () => {
+      useAssessmentStore.setState({ assignments: [makeSummary({ id: "a1", status: "completed", class: "8th" })] });
+      await showPaper();
+
+      expect(screen.getByText("8th").parentElement).toHaveTextContent("Class: 8th");
+    });
+
+    it("defaults the time allowed from the marks", async () => {
+      await showPaper(marked(20));
+
+      expect(screen.getByRole("combobox", { name: "Time allowed" })).toHaveDisplayValue("30 minutes");
+      expect(screen.getByText("Maximum marks:").parentElement).toHaveTextContent("Maximum marks: 20");
+    });
+
+    it("keeps the teacher's time allowed for this paper", async () => {
+      const user = userEvent.setup();
+      await showPaper(marked(20));
+
+      await user.selectOptions(screen.getByRole("combobox", { name: "Time allowed" }), "1 hour 30 minutes");
+
+      expect(screen.getByRole("combobox", { name: "Time allowed" })).toHaveDisplayValue("1 hour 30 minutes");
+      expect(useAssessmentStore.getState().assignments[0].durationMinutes).toBe(90);
+    });
+
+    it("shows a stored time allowed", async () => {
+      useAssessmentStore.setState({ assignments: [makeSummary({ id: "a1", status: "completed", durationMinutes: 135 })] });
+      await showPaper(marked(20));
+
+      expect(screen.getByRole("combobox", { name: "Time allowed" })).toHaveDisplayValue("2 hours 15 minutes");
+    });
+
+    it("shows no time or maximum marks when the marks are unknown, until the teacher sets a time", async () => {
+      const user = userEvent.setup();
+      await showPaper({ sections: [{ title: "A", questions: [{ prompt: "Q1", marks: 2 }, { prompt: "Q2" }] }] });
+      const time = screen.getByRole("combobox", { name: "Time allowed" });
+
+      expect(time).toHaveDisplayValue("not set");
+      expect(screen.queryByText("Maximum marks:")).not.toBeInTheDocument();
+
+      await user.selectOptions(time, "45 minutes");
+      expect(time).toHaveDisplayValue("45 minutes");
+      expect(screen.queryByRole("option", { name: "not set" })).not.toBeInTheDocument();
+    });
+
+    it("shows the default time as text for a paper this browser has no brief for", async () => {
+      useAssessmentStore.setState({ assignments: [] });
+      await showPaper(marked(20));
+
+      expect(screen.queryByRole("combobox", { name: "Time allowed" })).not.toBeInTheDocument();
+      expect(screen.getByText("Time allowed:").parentElement).toHaveTextContent("Time allowed: 30 minutes");
+    });
+  });
+
   it("downloads the PDF", async () => {
     outputMock.mockResolvedValue({ assignmentId: "a1", status: "completed", generatedPaper });
     pdf.downloadPaperPdf.mockResolvedValue(undefined);

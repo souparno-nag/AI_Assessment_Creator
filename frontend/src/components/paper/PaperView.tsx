@@ -4,10 +4,15 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CircleAlert, Download, FileSearch, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
 import { ApiError, describeApiError, getAssignmentOutput } from "@/lib/api";
+import { classPhrase } from "@/lib/assignment-form";
 import { cn } from "@/lib/cn";
 import {
   DIFFICULTY_LABELS,
+  DURATION_CHOICES,
+  classHeading,
+  formatDuration,
   normalizePaper,
+  paperDurationMinutes,
   schoolNameOrDefault,
   sectionStartNumbers,
   type Difficulty,
@@ -75,6 +80,31 @@ function SchoolBlank({ schoolName }: { schoolName: string }) {
         useAssessmentStore.getState().setSchoolName(next);
       }}
     />
+  );
+}
+
+/** The time allowed as a blank the teacher can change for this paper. */
+function DurationBlank({ assignmentId, minutes }: { assignmentId: string; minutes: number | null }) {
+  // A default above the usual range (a very long paper) still shows as itself.
+  const choices = minutes === null || DURATION_CHOICES.includes(minutes) ? DURATION_CHOICES : [...DURATION_CHOICES, minutes].sort((a, b) => a - b);
+
+  return (
+    <select
+      aria-label="Time allowed"
+      className="blank cursor-pointer appearance-none font-bold"
+      value={minutes ?? ""}
+      onChange={(event) => {
+        const value = Number(event.target.value);
+        useAssessmentStore.getState().setPaperDuration(assignmentId, value > 0 ? value : null);
+      }}
+    >
+      {minutes === null ? <option value="">not set</option> : null}
+      {choices.map((choice) => (
+        <option key={choice} value={choice}>
+          {formatDuration(choice)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -222,7 +252,10 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
 
   const { paper } = state;
   const starts = sectionStartNumbers(paper);
-  const meta = { title, subject: summary?.subject ?? "", className: summary?.class ?? "" };
+  const durationMinutes = paperDurationMinutes(paper.totalMarks, hydrated ? summary?.durationMinutes : undefined);
+  const className = summary ? classPhrase(summary.class) : "";
+  const classLine = classHeading(className);
+  const meta = { title, subject: summary?.subject ?? "", className };
 
   const download = async () => {
     setDownloading(true);
@@ -267,16 +300,21 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
           <div className="mb-1 flex justify-center">
             <SchoolBlank schoolName={schoolName} />
           </div>
-          <h1 className="break-words font-display text-[26px] font-bold leading-tight sm:text-[32px]">{title}</h1>
-          <p className="mt-1.5 flex flex-wrap gap-x-[22px] gap-y-1.5 text-[15px]">
+          <h1 className="break-words text-center font-display text-[26px] font-bold leading-tight sm:text-[32px]">{title}</h1>
+          <p className="mt-2 flex flex-wrap justify-center gap-x-[22px] gap-y-1.5 text-center text-[15px]">
             {summary ? (
               <>
                 <span>Subject: <b>{summary.subject}</b></span>
-                <span>Class: <b>{summary.class}</b></span>
+                <span>{classLine.label ? <>{classLine.label}: </> : null}<b>{classLine.value}</b></span>
+                <span>
+                  Time allowed: <DurationBlank assignmentId={assignmentId} minutes={durationMinutes} />
+                </span>
               </>
+            ) : durationMinutes !== null ? (
+              <span>Time allowed: <b>{formatDuration(durationMinutes)}</b></span>
             ) : null}
-            <span>Questions: <b>{paper.totalQuestions}</b></span>
             {paper.totalMarks !== null ? <span>Maximum marks: <b>{paper.totalMarks}</b></span> : null}
+            <span>Questions: <b>{paper.totalQuestions}</b></span>
           </p>
         </header>
 
