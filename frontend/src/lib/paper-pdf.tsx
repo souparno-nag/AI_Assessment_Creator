@@ -1,4 +1,4 @@
-import { Document, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
+import { Document, Font, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
 import { DIFFICULTY_LABELS, pdfFileName, sectionStartNumbers, type Paper } from "./paper";
 
 export type PaperMeta = {
@@ -8,12 +8,35 @@ export type PaperMeta = {
 };
 
 const OPTION_LETTERS = "abcdefgh";
+
+/**
+ * The PDF's built-in fonts only cover basic Latin, so √, π, ∠, ≤, ² and Greek letters
+ * dropped out of maths and science papers. DejaVu Sans (public/fonts, permissive licence)
+ * covers them. The files are fetched only when a PDF is made.
+ */
+export const PDF_FONT_FAMILY = "DejaVu Sans";
+let registeredFontBase: string | null = null;
+
+/** Registers the embedded font once; `base` is a URL path in the browser or a folder in Node. */
+export function registerPdfFonts(base = "/fonts") {
+  if (registeredFontBase === base) {
+    return;
+  }
+
+  registeredFontBase = base;
+  Font.register({
+    family: PDF_FONT_FAMILY,
+    fonts: [
+      { src: `${base}/DejaVuSans.ttf`, fontWeight: "normal" },
+      { src: `${base}/DejaVuSans-Bold.ttf`, fontWeight: "bold" }
+    ]
+  });
+}
 const STUDENT_FIELDS = ["Name", "Roll number", "Section"];
 
-// Built-in PDF fonts, so the download works without fetching font files.
 const styles = StyleSheet.create({
-  page: { paddingTop: 48, paddingBottom: 60, paddingHorizontal: 52, fontFamily: "Helvetica", fontSize: 11, color: "#1F1B36", lineHeight: 1.45 },
-  title: { fontFamily: "Times-Bold", fontSize: 20, marginBottom: 6 },
+  page: { paddingTop: 48, paddingBottom: 60, paddingHorizontal: 52, fontFamily: PDF_FONT_FAMILY, fontSize: 10.5, color: "#1F1B36", lineHeight: 1.45 },
+  title: { fontWeight: "bold", fontSize: 19, marginBottom: 6 },
   meta: { flexDirection: "row", flexWrap: "wrap", fontSize: 10.5, color: "#3E3A57" },
   metaItem: { marginRight: 18 },
   rule: { borderBottomWidth: 1, borderBottomColor: "#C9C5DD", marginVertical: 12 },
@@ -21,7 +44,7 @@ const styles = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "flex-end", marginRight: 22, marginBottom: 6 },
   fieldLine: { width: 110, height: 12, marginLeft: 6, borderBottomWidth: 0.8, borderBottomColor: "#1F1B36" },
   section: { marginTop: 14 },
-  sectionTitle: { fontFamily: "Times-Bold", fontSize: 14 },
+  sectionTitle: { fontWeight: "bold", fontSize: 13.5 },
   instructions: { fontSize: 10, color: "#625E7C", marginTop: 2 },
   questions: { marginTop: 8 },
   question: { flexDirection: "row", marginBottom: 9 },
@@ -97,6 +120,7 @@ export function PaperDocument({ paper, meta }: { paper: Paper; meta: PaperMeta }
 
 /** Renders the paper to a PDF in the browser and saves it. */
 export async function downloadPaperPdf(paper: Paper, meta: PaperMeta) {
+  registerPdfFonts();
   const blob = await pdf(<PaperDocument paper={paper} meta={meta} />).toBlob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
