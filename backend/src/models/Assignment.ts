@@ -27,6 +27,8 @@ const assignmentSchema = new Schema(
     questionTypes: { type: [questionTypeSchema], required: true, default: [] },
     additionalInstructions: { type: String, default: "", trim: true },
     uploadedFileUrl: { type: String, trim: true },
+    // The upload's text, kept so a regenerate can reuse it. Never sent to the browser.
+    referenceText: { type: String, default: "", select: false },
     status: {
       type: String,
       enum: ["pending", "processing", "completed", "failed"],

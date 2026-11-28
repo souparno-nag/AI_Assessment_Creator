@@ -92,6 +92,25 @@ describe("POST /api/assignments", () => {
     await unlink(assignment!.uploadedFileUrl!);
   });
 
+  it("stores the upload's text as reference text, and never returns it from /output", async () => {
+    const response = await postAssignment()
+      .attach("file", Buffer.from("Chapter 1: Cells and tissues\n"), {
+        filename: "notes.txt",
+        contentType: "text/plain"
+      })
+      .expect(201);
+    const { assignmentId } = response.body;
+
+    const stored = (await AssignmentModel.findById(assignmentId).select("+referenceText"))?.toObject();
+    expect(stored?.referenceText).toBe("Chapter 1: Cells and tissues");
+    // Not selected by default, so nothing reads it by accident.
+    expect((await AssignmentModel.findById(assignmentId))?.toObject()).not.toHaveProperty("referenceText");
+
+    const output = await request(createApp({ queue })).get(`/api/assignments/${assignmentId}/output`).expect(200);
+    expect(JSON.stringify(output.body)).not.toContain("Cells and tissues");
+    await unlink(stored!.uploadedFileUrl!);
+  });
+
   it("rejects invalid payloads with 400 and creates nothing", async () => {
     const response = await request(createApp({ queue }))
       .post("/api/assignments")

@@ -54,6 +54,7 @@ export function createApp(options: AppOptions = {}) {
         questionTypes: input.questionTypes,
         additionalInstructions: input.additionalInstructions,
         uploadedFileUrl: req.file?.path,
+        referenceText: extractedText,
         status: "pending",
         jobId
       });
