@@ -279,7 +279,32 @@ describe("PaperView", () => {
     await user.click(await screen.findByRole("button", { name: "Download PDF" }));
 
     expect(pdf.downloadPaperPdf).toHaveBeenCalledTimes(1);
-    expect(pdf.downloadPaperPdf.mock.calls[0][1]).toEqual({ title: "Electricity and circuits", subject: "Science", className: "Grade 8" });
+    expect(pdf.downloadPaperPdf.mock.calls[0][1]).toEqual({
+      title: "Electricity and circuits",
+      subject: "Science",
+      className: "Grade 8",
+      schoolName: "",
+      durationMinutes: 15
+    });
+  });
+
+  it("puts the school and the teacher's time on the PDF", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");
+    useAssessmentStore.setState({
+      assignments: [makeSummary({ id: "a1", status: "completed", class: "9", durationMinutes: 120 })],
+      settings: { schoolName: "St. Xavier's School" }
+    });
+    pdf.downloadPaperPdf.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await showPaper();
+
+    await user.click(screen.getByRole("button", { name: "Download PDF" }));
+
+    expect(pdf.downloadPaperPdf.mock.calls[0][1]).toMatchObject({
+      className: "Class 9",
+      schoolName: "St. Xavier's School",
+      durationMinutes: 120
+    });
   });
 
   it("regenerates from the stored brief and offers Edit brief", async () => {

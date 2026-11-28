@@ -1,10 +1,23 @@
 import { Document, Font, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
-import { DIFFICULTY_LABELS, pdfFileName, sectionStartNumbers, type Difficulty, type Paper } from "./paper";
+import {
+  DIFFICULTY_LABELS,
+  classHeading,
+  formatDuration,
+  pdfFileName,
+  sectionStartNumbers,
+  type Difficulty,
+  type Paper
+} from "./paper";
 
 export type PaperMeta = {
   title: string;
   subject: string;
+  /** In `classPhrase` wording, e.g. "Class 9". */
   className: string;
+  /** Left out of the header when empty. */
+  schoolName: string;
+  /** The time allowed, or `null` to leave it out. */
+  durationMinutes: number | null;
 };
 
 const OPTION_LETTERS = "abcdefgh";
@@ -43,9 +56,10 @@ const STUDENT_FIELDS = ["Name", "Roll number", "Section"];
 
 const styles = StyleSheet.create({
   page: { paddingTop: 48, paddingBottom: 60, paddingHorizontal: 52, fontFamily: PDF_FONT_FAMILY, fontSize: 10.5, color: "#1F1B36", lineHeight: 1.45 },
-  title: { fontWeight: "bold", fontSize: 19, marginBottom: 6 },
-  meta: { flexDirection: "row", flexWrap: "wrap", fontSize: 10.5, color: "#3E3A57" },
-  metaItem: { marginRight: 18 },
+  school: { fontWeight: "bold", fontSize: 14, textAlign: "center", marginBottom: 6 },
+  title: { fontWeight: "bold", fontSize: 19, textAlign: "center", marginBottom: 6 },
+  meta: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", fontSize: 10.5, color: "#3E3A57" },
+  metaItem: { marginHorizontal: 9 },
   rule: { borderBottomWidth: 1, borderBottomColor: "#C9C5DD", marginVertical: 12 },
   student: { flexDirection: "row", flexWrap: "wrap", marginBottom: 6 },
   field: { flexDirection: "row", alignItems: "flex-end", marginRight: 22, marginBottom: 6 },
@@ -62,22 +76,41 @@ const styles = StyleSheet.create({
   footer: { position: "absolute", bottom: 28, left: 52, right: 52, fontSize: 8.5, color: "#9A97B0", textAlign: "center" }
 });
 
+/** School, title, then Subject, Class, Time allowed, Maximum marks and Questions, as on the page. */
+function PaperHeader({ paper, meta, title }: { paper: Paper; meta: PaperMeta; title: string }) {
+  const classLine = classHeading(meta.className);
+
+  return (
+    <>
+      {meta.schoolName ? <Text style={styles.school}>{meta.schoolName}</Text> : null}
+      <Text style={styles.title}>{title}</Text>
+      <View style={styles.meta}>
+        {meta.subject ? <Text style={styles.metaItem}>Subject: {meta.subject}</Text> : null}
+        {meta.className ? (
+          <Text style={styles.metaItem}>{classLine.label ? `${classLine.label}: ` : ""}{classLine.value}</Text>
+        ) : null}
+        {meta.durationMinutes !== null ? (
+          <Text style={styles.metaItem}>Time allowed: {formatDuration(meta.durationMinutes)}</Text>
+        ) : null}
+        {paper.totalMarks !== null ? (
+          <Text style={styles.metaItem}>Maximum marks: {paper.totalMarks}</Text>
+        ) : null}
+        <Text style={styles.metaItem}>Questions: {paper.totalQuestions}</Text>
+      </View>
+      <View style={styles.rule} />
+    </>
+  );
+}
+
+const documentSubject = (meta: PaperMeta) => [meta.subject, meta.className].filter(Boolean).join(", ");
+
 export function PaperDocument({ paper, meta }: { paper: Paper; meta: PaperMeta }) {
   const starts = sectionStartNumbers(paper);
 
   return (
-    <Document title={meta.title} author="Prashna" subject={`${meta.subject}, ${meta.className}`}>
+    <Document title={meta.title} author="Prashna" subject={documentSubject(meta)}>
       <Page size="A4" style={styles.page}>
-        <Text style={styles.title}>{meta.title}</Text>
-        <View style={styles.meta}>
-          <Text style={styles.metaItem}>Subject: {meta.subject}</Text>
-          <Text style={styles.metaItem}>Class: {meta.className}</Text>
-          <Text style={styles.metaItem}>Questions: {paper.totalQuestions}</Text>
-          {paper.totalMarks !== null ? (
-            <Text style={styles.metaItem}>Maximum marks: {paper.totalMarks}</Text>
-          ) : null}
-        </View>
-        <View style={styles.rule} />
+        <PaperHeader paper={paper} meta={meta} title={meta.title} />
         <View style={styles.student}>
           {STUDENT_FIELDS.map((label) => (
             <View key={label} style={styles.field}>

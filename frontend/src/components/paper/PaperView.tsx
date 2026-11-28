@@ -278,7 +278,7 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
   const durationMinutes = paperDurationMinutes(paper.totalMarks, hydrated ? summary?.durationMinutes : undefined);
   const className = summary ? classPhrase(summary.class) : "";
   const classLine = classHeading(className);
-  const meta = { title, subject: summary?.subject ?? "", className };
+  const meta = { title, subject: summary?.subject ?? "", className, schoolName, durationMinutes };
 
   const download = async () => {
     setDownloading(true);
