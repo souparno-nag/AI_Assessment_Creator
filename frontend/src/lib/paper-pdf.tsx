@@ -1,5 +1,5 @@
 import { Document, Font, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
-import { DIFFICULTY_LABELS, pdfFileName, sectionStartNumbers, type Paper } from "./paper";
+import { DIFFICULTY_LABELS, pdfFileName, sectionStartNumbers, type Difficulty, type Paper } from "./paper";
 
 export type PaperMeta = {
   title: string;
@@ -8,6 +8,13 @@ export type PaperMeta = {
 };
 
 const OPTION_LETTERS = "abcdefgh";
+
+/** The difficulty tokens from `tailwind.config.ts`: green, amber and red. */
+export const DIFFICULTY_COLORS: Record<Difficulty, string> = {
+  easy: "#1C6B45",
+  moderate: "#845400",
+  hard: "#A8161B"
+};
 
 /**
  * The PDF's built-in fonts only cover basic Latin, so √, π, ∠, ≤, ² and Greek letters
@@ -96,12 +103,13 @@ export function PaperDocument({ paper, meta }: { paper: Paper; meta: PaperMeta }
                     ))}
                   </View>
                   <Text style={styles.side}>
-                    {[
-                      question.difficulty ? DIFFICULTY_LABELS[question.difficulty] : null,
-                      question.marks !== null ? `[${question.marks}]` : null
-                    ]
-                      .filter(Boolean)
-                      .join("   ")}
+                    {question.difficulty ? (
+                      <Text style={{ color: DIFFICULTY_COLORS[question.difficulty] }}>
+                        {DIFFICULTY_LABELS[question.difficulty]}
+                      </Text>
+                    ) : null}
+                    {question.difficulty && question.marks !== null ? "   " : null}
+                    {question.marks !== null ? `[${question.marks}]` : null}
                   </Text>
                 </View>
               ))}

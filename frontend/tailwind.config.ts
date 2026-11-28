@@ -19,7 +19,9 @@ const config: Config = {
         bad: { DEFAULT: "#B42318", soft: "#FEF0EE" },
         easy: { DEFAULT: "#1C6B45", soft: "#E3F4EA" },
         moderate: { DEFAULT: "#845400", soft: "#FFF1D6" },
-        hard: { DEFAULT: "#A3300B", soft: "#FFE3D8" }
+        // A true red (not the burnt orange of the main action), 6.2:1 on its soft background.
+        // The PDF's DIFFICULTY_COLORS match these.
+        hard: { DEFAULT: "#A8161B", soft: "#FDE3E3" }
       },
       fontFamily: {
         sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
