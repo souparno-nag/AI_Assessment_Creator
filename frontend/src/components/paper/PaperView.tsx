@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CircleAlert, Download, FileSearch, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
+import { ArrowLeft, CircleAlert, Download, Eye, EyeOff, FileSearch, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
 import { ApiError, describeApiError, getAssignmentOutput } from "@/lib/api";
 import { classPhrase } from "@/lib/assignment-form";
 import { cn } from "@/lib/cn";
@@ -108,6 +108,27 @@ function DurationBlank({ assignmentId, minutes }: { assignmentId: string; minute
   );
 }
 
+/** The answers alone, grouped by section and numbered to match the questions. */
+function AnswerKey({ paper, starts }: { paper: Paper; starts: number[] }) {
+  return (
+    <article aria-labelledby="answer-key-title" className="card px-4 py-6 sm:px-12 sm:py-10">
+      <h2 id="answer-key-title" className="font-display text-[26px] font-bold leading-tight">Answer key</h2>
+      {paper.sections.map((section, sectionIndex) => (
+        <section key={sectionIndex} className="mt-6">
+          <h3 className="font-display text-xl font-bold">{section.title}</h3>
+          <ol start={starts[sectionIndex]} className="mt-3 grid list-decimal gap-2.5 pl-6 marker:font-semibold">
+            {section.questions.map((question, questionIndex) => (
+              <li key={questionIndex} className="break-words pl-1">
+                {question.answer ?? <span className="italic text-muted">No answer given</span>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </article>
+  );
+}
+
 function Message({ icon, title, children }: { icon: React.ReactNode; title: string; children?: React.ReactNode }) {
   return (
     <section className="card grid justify-items-start gap-3 px-6 py-8">
@@ -127,6 +148,8 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [downloading, setDownloading] = useState(false);
+  // Answers stay out of the page until the teacher asks for them.
+  const [showKey, setShowKey] = useState(false);
   const { resubmit, pendingId } = useResubmit();
 
   useEffect(() => {
@@ -362,6 +385,26 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
           </section>
         ))}
       </article>
+
+      {paper.hasAnswers ? (
+        <div className="grid gap-5">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn-ghost"
+              aria-expanded={showKey}
+              aria-controls="answer-key"
+              onClick={() => setShowKey((value) => !value)}
+            >
+              {showKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              {showKey ? "Hide answer key" : "Show answer key"}
+            </button>
+          </div>
+          <div id="answer-key">{showKey ? <AnswerKey paper={paper} starts={starts} /> : null}</div>
+        </div>
+      ) : (
+        <p className="text-[15px] text-muted">This paper came without answers. Regenerate it to get an answer key.</p>
+      )}
     </div>
   );
 }

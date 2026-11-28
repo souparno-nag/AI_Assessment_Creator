@@ -206,6 +206,70 @@ describe("PaperView", () => {
     });
   });
 
+  describe("answer key", () => {
+    const answered = {
+      sections: [
+        {
+          title: "Section A",
+          questions: [
+            { prompt: "The SI unit of current is", options: ["volt", "ampere"], marks: 1, answer: "(b) ampere" },
+            { prompt: "Which material conducts best?", marks: 1, correctAnswer: "Copper" }
+          ]
+        },
+        {
+          title: "Section B",
+          questions: [
+            { prompt: "State Ohm's law.", marks: 2 },
+            { prompt: "Find the current through 4 Ω at 12 V.", marks: 3, solution: "I = V/R = 12/4 = 3 A" }
+          ]
+        }
+      ]
+    };
+
+    it("stays hidden until the teacher asks for it", async () => {
+      const user = userEvent.setup();
+      await showPaper(answered);
+      const toggle = screen.getByRole("button", { name: "Show answer key" });
+
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveAttribute("aria-controls", "answer-key");
+      expect(document.getElementById("answer-key")).toBeEmptyDOMElement();
+      ["(b) ampere", "Copper", "I = V/R = 12/4 = 3 A"].forEach((answer) => expect(screen.queryByText(answer)).not.toBeInTheDocument());
+
+      await user.click(toggle);
+
+      expect(screen.getByRole("button", { name: "Hide answer key" })).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("heading", { level: 2, name: "Answer key" })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Hide answer key" }));
+      expect(screen.queryByRole("heading", { name: "Answer key" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Show answer key" })).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("groups answers by section, numbered like the questions, without the questions", async () => {
+      const user = userEvent.setup();
+      await showPaper(answered);
+      await user.click(screen.getByRole("button", { name: "Show answer key" }));
+      const key = document.getElementById("answer-key") as HTMLElement;
+
+      expect(Array.from(key.querySelectorAll("h3")).map((heading) => heading.textContent)).toEqual(["Section A", "Section B"]);
+      const lists = Array.from(key.querySelectorAll("ol"));
+      expect(lists.map((list) => list.getAttribute("start"))).toEqual(["1", "3"]);
+      expect(lists.map((list) => Array.from(list.children).map((item) => item.textContent))).toEqual([
+        ["(b) ampere", "Copper"],
+        ["No answer given", "I = V/R = 12/4 = 3 A"]
+      ]);
+      expect(key).not.toHaveTextContent("State Ohm's law.");
+    });
+
+    it("explains when the paper came without answers", async () => {
+      await showPaper();
+
+      expect(screen.getByText("This paper came without answers. Regenerate it to get an answer key.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Show answer key" })).not.toBeInTheDocument();
+    });
+  });
+
   it("downloads the PDF", async () => {
     outputMock.mockResolvedValue({ assignmentId: "a1", status: "completed", generatedPaper });
     pdf.downloadPaperPdf.mockResolvedValue(undefined);
