@@ -72,7 +72,7 @@ function stepsFor(current: CurrentAssignment, paper: AssignmentSummary | undefin
           <p className="mt-1 text-[14.5px] font-semibold text-bad">
             {failure.reason} {failure.advice}
           </p>
-          {failure.detail ? <p className="mt-1 text-[13px] text-muted">Details: {failure.detail}</p> : null}
+          {failure.detail ? <p className="mt-1 break-words text-[13px] text-muted">Details: {failure.detail}</p> : null}
         </>
       )
     });
