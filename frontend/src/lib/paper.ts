@@ -12,6 +12,8 @@ export type PaperQuestion = {
   options: string[];
   marks: number | null;
   difficulty: Difficulty | null;
+  /** The model answer for the answer key, or `null` when the model gave none. */
+  answer: string | null;
 };
 
 export type PaperSection = {
@@ -25,6 +27,8 @@ export type Paper = {
   totalQuestions: number;
   /** Sum of the marks on the questions, or `null` if any question has none. */
   totalMarks: number | null;
+  /** At least one question has an answer, so the paper can show an answer key. */
+  hasAnswers: boolean;
 };
 
 export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
@@ -124,10 +128,39 @@ export function splitInlineOptions(text: string): { stem: string; options: strin
   return { stem: text.slice(0, found[0].start).trim(), options };
 }
 
+const ANSWER_KEYS = ["answer", "answers", "solution", "correctAnswer", "correct_answer", "correctOption"] as const;
+
+/**
+ * The first usable answer, trimmed. A list of answers is joined. `answers` only counts when
+ * it isn't the question's options: older papers listed their choices under `answers`.
+ */
+function toAnswer(source: Raw, answersAreOptions: boolean): string | null {
+  for (const key of ANSWER_KEYS) {
+    if (key === "answers" && answersAreOptions) {
+      continue;
+    }
+
+    const value = source[key];
+    const text = Array.isArray(value)
+      ? value.map(toOption).filter(Boolean).join("; ")
+      : typeof value === "number"
+        ? String(value)
+        : typeof value === "string"
+          ? value.trim()
+          : "";
+
+    if (text) {
+      return text;
+    }
+  }
+
+  return null;
+}
+
 function toQuestion(value: unknown): PaperQuestion | null {
   if (typeof value === "string") {
     const { stem, options } = splitInlineOptions(value.trim());
-    return stem ? { text: stem, options, marks: null, difficulty: null } : null;
+    return stem ? { text: stem, options, marks: null, difficulty: null, answer: null } : null;
   }
 
   if (!isObject(value)) {
@@ -135,9 +168,8 @@ function toQuestion(value: unknown): PaperQuestion | null {
   }
 
   const rawText = firstText(value, ["prompt", "question", "text", "questionText", "stem"]);
-  const listed = (["options", "choices", "answers"] as const)
-    .map((key) => value[key])
-    .find(Array.isArray);
+  const optionsKey = (["options", "choices", "answers"] as const).find((key) => Array.isArray(value[key]));
+  const listed = optionsKey ? (value[optionsKey] as unknown[]) : undefined;
   let options = (listed ?? []).map(toOption).map(stripMarker).filter(Boolean);
   let text = rawText;
 
@@ -153,7 +185,8 @@ function toQuestion(value: unknown): PaperQuestion | null {
     text,
     options,
     marks: toMarks(value.marks ?? value.mark ?? value.points),
-    difficulty: toDifficulty(value.difficulty ?? value.level)
+    difficulty: toDifficulty(value.difficulty ?? value.level),
+    answer: toAnswer(value, optionsKey === "answers")
   };
 }
 
@@ -210,6 +243,7 @@ export function normalizePaper(raw: unknown): Paper | null {
     totalQuestions: questions.length,
     totalMarks: allMarked
       ? questions.reduce((sum, question) => sum + (question.marks ?? 0), 0)
-      : null
+      : null,
+    hasAnswers: questions.some((question) => question.answer !== null)
   };
 }

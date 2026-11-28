@@ -23,13 +23,14 @@ describe("normalizePaper", () => {
           title: "Section A: Multiple Choice Questions",
           instructions: "Attempt all questions.",
           questions: [
-            { text: "Which metal conducts best?", options: ["Silver", "Iron"], marks: 1, difficulty: "easy" },
-            { text: "State Ohm's law.", options: [], marks: 2, difficulty: "moderate" }
+            { text: "Which metal conducts best?", options: ["Silver", "Iron"], marks: 1, difficulty: "easy", answer: null },
+            { text: "State Ohm's law.", options: [], marks: 2, difficulty: "moderate", answer: null }
           ]
         }
       ],
       totalQuestions: 2,
-      totalMarks: 3
+      totalMarks: 3,
+      hasAnswers: false
     });
   });
 
@@ -53,8 +54,8 @@ describe("normalizePaper", () => {
     expect(paper?.sections).toHaveLength(1);
     expect(paper?.sections[0]).toMatchObject({ title: "Short answers", instructions: "Answer in two lines." });
     expect(paper?.sections[0].questions).toEqual([
-      { text: "Why is copper used in wires?", options: [], marks: 2, difficulty: "hard" },
-      { text: "Define current.", options: [], marks: null, difficulty: null }
+      { text: "Why is copper used in wires?", options: [], marks: 2, difficulty: "hard", answer: null },
+      { text: "Define current.", options: [], marks: null, difficulty: null, answer: null }
     ]);
     // One question has no marks, so the paper has no reliable total.
     expect(paper?.totalMarks).toBeNull();
@@ -92,6 +93,49 @@ describe("normalizePaper", () => {
     expect(normalizePaper({})).toBeNull();
     expect(normalizePaper({ sections: "nope" })).toBeNull();
     expect(normalizePaper({ sections: [{ title: "A", questions: [] }] })).toBeNull();
+  });
+});
+
+describe("answers", () => {
+  const answerOf = (question: Record<string, unknown>) =>
+    normalizePaper({ sections: [{ questions: [{ prompt: "Q", ...question }] }] })?.sections[0].questions[0].answer;
+
+  it("reads the answer and its variants, trimmed", () => {
+    expect(answerOf({ answer: "  (c) ampere " })).toBe("(c) ampere");
+    expect(answerOf({ options: ["V = IR", "P = VI"], answers: ["Ohm's law", " V = IR "] })).toBe("Ohm's law; V = IR");
+    expect(answerOf({ answers: "Copper" })).toBe("Copper");
+    expect(answerOf({ solution: "x = 4, since 2x = 8" })).toBe("x = 4, since 2x = 8");
+    expect(answerOf({ correctAnswer: "Silver" })).toBe("Silver");
+    expect(answerOf({ correct_answer: 12 })).toBe("12");
+    expect(answerOf({ correctOption: "b" })).toBe("b");
+  });
+
+  it("takes the first usable key in order", () => {
+    expect(answerOf({ answer: "  ", solution: "From the solution", correctOption: "a" })).toBe("From the solution");
+    expect(answerOf({ answer: "First", correctAnswer: "Second" })).toBe("First");
+  });
+
+  it("gives null for anything else", () => {
+    expect(answerOf({})).toBeNull();
+    expect(answerOf({ answer: { text: "nested" } })).toBeNull();
+    expect(answerOf({ answer: "", answers: [] })).toBeNull();
+    expect(answerOf({ answer: null, solution: true })).toBeNull();
+  });
+
+  it("doesn't read options listed under answers as the answer", () => {
+    const question = normalizePaper({ sections: [{ questions: [{ prompt: "Pick one", answers: ["Rubber", "Copper"] }] }] })
+      ?.sections[0].questions[0];
+
+    expect(question).toMatchObject({ options: ["Rubber", "Copper"], answer: null });
+    expect(answerOf({ options: ["Rubber", "Copper"], answers: ["Copper"] })).toBe("Copper");
+  });
+
+  it("marks papers with at least one answer", () => {
+    const paper = normalizePaper({ sections: [{ questions: [{ prompt: "A", answer: "Yes" }, { prompt: "B" }] }] });
+
+    expect(paper?.hasAnswers).toBe(true);
+    expect(paper?.sections[0].questions[1].answer).toBeNull();
+    expect(normalizePaper({ sections: [{ questions: ["A", { prompt: "B" }] }] })?.hasAnswers).toBe(false);
   });
 });
 

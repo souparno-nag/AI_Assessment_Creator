@@ -17,9 +17,10 @@ vi.mock("@react-pdf/renderer", () => ({
 }));
 
 const paper: Paper = {
-  sections: [{ title: "Section A", instructions: "", questions: [{ text: "Find √49.", options: [], marks: 1, difficulty: "easy" }] }],
+  sections: [{ title: "Section A", instructions: "", questions: [{ text: "Find √49.", options: [], marks: 1, difficulty: "easy", answer: null }] }],
   totalQuestions: 1,
-  totalMarks: 1
+  totalMarks: 1,
+  hasAnswers: false
 };
 
 afterEach(() => {
