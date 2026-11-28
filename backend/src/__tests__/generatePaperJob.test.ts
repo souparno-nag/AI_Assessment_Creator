@@ -5,9 +5,11 @@ import { publishJobEvent } from "../lib/notifications.js";
 import { generatePaperWithLlm, type GeneratedPaper } from "../lib/paperGeneration.js";
 import { AssignmentModel } from "../models/Assignment.js";
 import { JobStateModel } from "../models/JobState.js";
+import { UnrecoverableError } from "bullmq";
 import {
   handleGeneratePaperFailure,
   processGeneratePaperJob,
+  type FailedGeneratePaperJob,
   type GeneratePaperJob
 } from "../workers/generatePaperJob.js";
 
@@ -77,6 +79,17 @@ function fakeJob(jobId: string, assignmentId: string): GeneratePaperJob {
   };
 }
 
+/** A job as BullMQ hands it to the "failed" listener: attemptsMade includes the failed try. */
+function failedJob(jobId: string, assignmentId: string, attemptsMade: number, attempts = 3, delay = 0) {
+  return {
+    id: jobId,
+    data: { assignmentId, extractedText: "" },
+    attemptsMade,
+    opts: { attempts },
+    delay
+  } as FailedGeneratePaperJob;
+}
+
 describe("processGeneratePaperJob", () => {
   it("generates the paper, stores it, updates job state, and notifies", async () => {
     vi.mocked(generatePaperWithLlm).mockResolvedValue(paper);
@@ -130,11 +143,11 @@ describe("processGeneratePaperJob", () => {
 });
 
 describe("handleGeneratePaperFailure", () => {
-  it("marks the assignment and job state failed and notifies", async () => {
+  it("marks the assignment and job state failed and notifies after the last attempt", async () => {
     const assignment = await createPendingAssignment("job-4");
 
     await handleGeneratePaperFailure(
-      fakeJob("job-4", assignment.id),
+      failedJob("job-4", assignment.id, 3),
       new Error("OpenRouter request failed with 429")
     );
 
@@ -152,6 +165,42 @@ describe("handleGeneratePaperFailure", () => {
       type: "failed",
       assignmentId: assignment.id,
       error: "OpenRouter request failed with 429"
+    });
+  });
+
+  it("keeps the paper writing and explains the retry before the last attempt", async () => {
+    const assignment = await createPendingAssignment("job-5");
+    await AssignmentModel.findByIdAndUpdate(assignment.id, { status: "processing" });
+
+    await handleGeneratePaperFailure(
+      failedJob("job-5", assignment.id, 1, 3, 15000),
+      new Error("OpenRouter request failed with 429")
+    );
+
+    expect((await AssignmentModel.findById(assignment.id))?.status).toBe("processing");
+    const jobState = (await JobStateModel.findOne({ jobId: "job-5" }))?.toObject();
+    expect(jobState).toMatchObject({
+      status: "processing",
+      progress: 25,
+      message: "Trying again in 15 s. Attempt 2 of 3.",
+      error: "OpenRouter request failed with 429"
+    });
+    expect(publishJobEvent).not.toHaveBeenCalled();
+  });
+
+  it("fails at once on an unrecoverable error", async () => {
+    const assignment = await createPendingAssignment("job-6");
+
+    await handleGeneratePaperFailure(
+      failedJob("job-6", assignment.id, 1),
+      new UnrecoverableError("OpenRouter request failed with 401")
+    );
+
+    expect((await AssignmentModel.findById(assignment.id))?.status).toBe("failed");
+    expect(publishJobEvent).toHaveBeenCalledWith({
+      type: "failed",
+      assignmentId: assignment.id,
+      error: "OpenRouter request failed with 401"
     });
   });
 

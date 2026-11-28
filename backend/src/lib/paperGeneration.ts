@@ -1,3 +1,4 @@
+import { UnrecoverableError } from "bullmq";
 import { env } from "../env.js";
 import type { Assignment } from "../models/Assignment.js";
 
@@ -14,6 +15,9 @@ export type GeneratedPaper = {
     }>;
   }>;
 };
+
+/** OpenRouter answers that a retry can't fix: bad request, key, credit or model. */
+export const NON_RETRYABLE_STATUSES = new Set([400, 401, 402, 403, 404]);
 
 export function buildGenerationPrompt(
   assignment: Assignment,
@@ -108,7 +112,11 @@ export async function generatePaperWithLlm(
   });
 
   if (!response.ok) {
-    throw new Error(`OpenRouter request failed with ${response.status}`);
+    const message = `OpenRouter request failed with ${response.status}`;
+    // A bad request, key, credit balance or model name fails the same way every time.
+    throw NON_RETRYABLE_STATUSES.has(response.status)
+      ? new UnrecoverableError(message)
+      : new Error(message);
   }
 
   const body = (await response.json()) as {

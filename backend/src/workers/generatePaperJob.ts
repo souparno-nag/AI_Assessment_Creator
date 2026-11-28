@@ -1,4 +1,4 @@
-import type { Job } from "bullmq";
+import { UnrecoverableError, type Job } from "bullmq";
 import { publishJobEvent } from "../lib/notifications.js";
 import { generatePaperWithLlm } from "../lib/paperGeneration.js";
 import { AssignmentModel } from "../models/Assignment.js";
@@ -61,13 +61,44 @@ export async function processGeneratePaperJob(job: GeneratePaperJob) {
   return generatedPaper;
 }
 
+export type FailedGeneratePaperJob = Pick<
+  Job<GeneratePaperJobData>,
+  "id" | "data" | "attemptsMade" | "opts"
+> & { delay?: number };
+
+/** True when BullMQ won't run the job again (it fires "failed" for every attempt). */
+export function isFinalAttempt(job: FailedGeneratePaperJob, error: Error) {
+  const unrecoverable = error instanceof UnrecoverableError || error.name === "UnrecoverableError";
+  // By the time "failed" fires, attemptsMade already counts the attempt that just failed.
+  return unrecoverable || job.attemptsMade >= (job.opts.attempts ?? 1);
+}
+
 export async function handleGeneratePaperFailure(
-  job: Pick<GeneratePaperJob, "id" | "data"> | undefined,
+  job: FailedGeneratePaperJob | undefined,
   error: Error
 ) {
   const assignmentId = job?.data.assignmentId;
 
-  if (!assignmentId) {
+  if (!job || !assignmentId) {
+    return;
+  }
+
+  if (!isFinalAttempt(job, error)) {
+    // Keep the paper "writing" while BullMQ waits to retry; the message says why.
+    const attempts = job.opts.attempts ?? 1;
+    const seconds = Math.round((job.delay ?? 0) / 1000);
+    await JobStateModel.findOneAndUpdate(
+      { jobId: String(job.id ?? "") },
+      {
+        assignmentId,
+        status: "processing",
+        progress: 25,
+        message: `Trying again${seconds ? ` in ${seconds} s` : " now"}. Attempt ${job.attemptsMade + 1} of ${attempts}.`,
+        // The cause of the failed try; cleared when an attempt succeeds.
+        error: error.message
+      },
+      { upsert: true }
+    );
     return;
   }
 

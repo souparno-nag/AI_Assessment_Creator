@@ -1,5 +1,10 @@
 import "dotenv/config";
 
+function positiveInteger(value: string | undefined, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 4000),
@@ -14,5 +19,11 @@ export const env = {
   openrouter: {
     apiKey: process.env.OPENROUTER_API_KEY ?? "",
     model: process.env.OPENROUTER_MODEL ?? "openai/gpt-4o-mini"
+  },
+  generation: {
+    /** Total tries per paper, including the first. */
+    attempts: positiveInteger(process.env.GENERATION_ATTEMPTS, 3),
+    /** Wait before the first retry; doubles on each later retry. */
+    retryDelayMs: positiveInteger(process.env.GENERATION_RETRY_DELAY_MS, 15000)
   }
 };
