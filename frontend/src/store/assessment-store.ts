@@ -9,6 +9,7 @@ import type {
   AssignmentSummary,
   JobCompletedEvent,
   JobFailedEvent,
+  JobProgressEvent,
   PaperNotification
 } from "@/types/assignment";
 
@@ -60,6 +61,11 @@ type AssessmentState = {
 
 const isTerminal = (status: AssignmentStatus | null | undefined) =>
   status === "completed" || status === "failed";
+
+/** An update that would move a finished job back to pending/processing (a late `/status`
+ *  response or progress event). */
+const isStale = (previous: AssignmentStatus | null | undefined, incoming: AssignmentStatus | null | undefined) =>
+  isTerminal(previous) && !!incoming && !isTerminal(incoming);
 
 /** A late `/status` response must not move a finished job back to pending/processing. */
 function nextStatus(
@@ -139,7 +145,8 @@ export const useAssessmentStore = create<AssessmentState>()(
           const seen = watching || quiet;
           const created: PaperNotification[] = [];
 
-          const current = watching && state.current
+          // A stale update is ignored whole, so a finished job keeps its progress, message and error.
+          const current = watching && state.current && !isStale(state.current.status, patch.status)
             ? { ...state.current, ...patch, status: nextStatus(state.current.status, patch.status) }
             : state.current;
 
@@ -152,7 +159,7 @@ export const useAssessmentStore = create<AssessmentState>()(
                 const status = nextStatus(item.status, patch.status) ?? item.status;
 
                 if (status === item.status) {
-                  return status === "failed" && patch.error && patch.error !== item.error
+                  return status === "failed" && patch.status === "failed" && patch.error && patch.error !== item.error
                     ? { ...item, error: patch.error }
                     : item;
                 }
@@ -269,6 +276,18 @@ export const useAssessmentStore = create<AssessmentState>()(
                 progress: 100,
                 message: "Question paper generated",
                 error: null
+              });
+            });
+
+            // A stage of the writing, or a retry with its cause. Polling `/status` goes through
+            // the same setCurrentStatus, so the two can't disagree.
+            socket.on("jobProgress", (event: JobProgressEvent) => {
+              get().setCurrentStatus({
+                assignmentId: event.assignmentId,
+                status: event.status,
+                progress: event.progress,
+                message: event.message,
+                error: event.error || null
               });
             });
 

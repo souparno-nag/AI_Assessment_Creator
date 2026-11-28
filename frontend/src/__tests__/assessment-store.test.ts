@@ -64,6 +64,7 @@ describe("assessment store", () => {
 
     expect(fakeSocket.listenerCount("jobCompleted")).toBe(1);
     expect(fakeSocket.listenerCount("jobFailed")).toBe(1);
+    expect(fakeSocket.listenerCount("jobProgress")).toBe(1);
     expect(fakeSocket.connectCalls).toBe(1);
     expect(useAssessmentStore.getState().socket.connected).toBe(true);
 
@@ -164,6 +165,76 @@ describe("assessment store", () => {
     expect(state.assignments.find((item) => item.id === "a2")?.status).toBe("completed");
   });
 
+  it("jobProgress moves the watched paper and its list entry along", async () => {
+    const store = useAssessmentStore.getState();
+    store.addAssignment(makeSummary({ id: "a1" }));
+    statusMock.mockResolvedValue(statusResponse("a1", "pending"));
+    await store.watchAssignment("a1");
+
+    fakeSocket.trigger("jobProgress", {
+      assignmentId: "a1",
+      status: "processing",
+      progress: 80,
+      message: "Checking the paper",
+      error: ""
+    });
+
+    const state = useAssessmentStore.getState();
+    expect(state.current).toMatchObject({ status: "processing", progress: 80, message: "Checking the paper", error: null });
+    expect(state.assignments[0].status).toBe("processing");
+    expect(state.assignments[0].startedAt).toBeTruthy();
+    expect(state.notifications).toEqual([]);
+
+    fakeSocket.trigger("jobProgress", {
+      assignmentId: "a1",
+      status: "processing",
+      progress: 25,
+      message: "Trying again in 15 s. Attempt 2 of 3.",
+      error: "OpenRouter request failed with 429"
+    });
+
+    expect(useAssessmentStore.getState().current).toMatchObject({
+      progress: 25,
+      message: "Trying again in 15 s. Attempt 2 of 3.",
+      error: "OpenRouter request failed with 429"
+    });
+  });
+
+  it("a late jobProgress does not undo a completed or failed job", async () => {
+    const store = useAssessmentStore.getState();
+    store.addAssignment(makeSummary({ id: "a1" }));
+    store.addAssignment(makeSummary({ id: "a2" }));
+    statusMock.mockImplementation(async (id) => statusResponse(id, "processing", 25));
+    await store.watchAssignment("a1");
+    const late = (assignmentId: string) =>
+      fakeSocket.trigger("jobProgress", {
+        assignmentId,
+        status: "processing",
+        progress: 25,
+        message: "Trying again now. Attempt 3 of 3.",
+        error: "OpenRouter request failed with 503"
+      });
+
+    fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: {} });
+    late("a1");
+
+    expect(useAssessmentStore.getState().current).toMatchObject({
+      status: "completed",
+      progress: 100,
+      message: "Question paper generated",
+      error: null
+    });
+    expect(useAssessmentStore.getState().assignments.find((item) => item.id === "a1")?.status).toBe("completed");
+
+    fakeSocket.trigger("jobFailed", { assignmentId: "a2", error: "OpenRouter request failed with 429" });
+    late("a2");
+
+    expect(useAssessmentStore.getState().assignments.find((item) => item.id === "a2")).toMatchObject({
+      status: "failed",
+      error: "OpenRouter request failed with 429"
+    });
+  });
+
   it("a late /status response does not undo a completed job", async () => {
     fakeSocket.autoAck = false;
     let resolveStatus: (value: ReturnType<typeof statusResponse>) => void = () => {};
@@ -175,7 +246,7 @@ describe("assessment store", () => {
     resolveStatus(statusResponse("a1", "processing", 25));
     await watching;
 
-    expect(useAssessmentStore.getState().current?.status).toBe("completed");
+    expect(useAssessmentStore.getState().current).toMatchObject({ status: "completed", progress: 100 });
   });
 
   it("marks the paper as not found on a 404", async () => {

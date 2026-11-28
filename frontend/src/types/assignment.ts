@@ -42,6 +42,15 @@ export type JobFailedEvent = {
   error: string;
 };
 
+/** The worker reached a stage, or is waiting to retry (then `error` says why). */
+export type JobProgressEvent = {
+  assignmentId: string;
+  status: AssignmentStatus;
+  progress: number;
+  message: string;
+  error: string;
+};
+
 /**
  * What the browser keeps for each paper. The backend has no list endpoint yet, so the
  * brief is stored too: Duplicate, Edit brief and Regenerate are built from it.
