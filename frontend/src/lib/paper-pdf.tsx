@@ -1,0 +1,110 @@
+import { Document, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
+import { DIFFICULTY_LABELS, pdfFileName, sectionStartNumbers, type Paper } from "./paper";
+
+export type PaperMeta = {
+  title: string;
+  subject: string;
+  className: string;
+};
+
+const OPTION_LETTERS = "abcdefgh";
+const STUDENT_FIELDS = ["Name", "Roll number", "Section"];
+
+// Built-in PDF fonts, so the download works without fetching font files.
+const styles = StyleSheet.create({
+  page: { paddingTop: 48, paddingBottom: 60, paddingHorizontal: 52, fontFamily: "Helvetica", fontSize: 11, color: "#1F1B36", lineHeight: 1.45 },
+  title: { fontFamily: "Times-Bold", fontSize: 20, marginBottom: 6 },
+  meta: { flexDirection: "row", flexWrap: "wrap", fontSize: 10.5, color: "#3E3A57" },
+  metaItem: { marginRight: 18 },
+  rule: { borderBottomWidth: 1, borderBottomColor: "#C9C5DD", marginVertical: 12 },
+  student: { flexDirection: "row", flexWrap: "wrap", marginBottom: 6 },
+  field: { flexDirection: "row", alignItems: "flex-end", marginRight: 22, marginBottom: 6 },
+  fieldLine: { width: 110, height: 12, marginLeft: 6, borderBottomWidth: 0.8, borderBottomColor: "#1F1B36" },
+  section: { marginTop: 14 },
+  sectionTitle: { fontFamily: "Times-Bold", fontSize: 14 },
+  instructions: { fontSize: 10, color: "#625E7C", marginTop: 2 },
+  questions: { marginTop: 8 },
+  question: { flexDirection: "row", marginBottom: 9 },
+  number: { width: 24 },
+  body: { flex: 1 },
+  option: { marginTop: 2, marginLeft: 4 },
+  side: { width: 90, textAlign: "right", fontSize: 9.5, color: "#625E7C" },
+  footer: { position: "absolute", bottom: 28, left: 52, right: 52, fontSize: 8.5, color: "#9A97B0", textAlign: "center" }
+});
+
+export function PaperDocument({ paper, meta }: { paper: Paper; meta: PaperMeta }) {
+  const starts = sectionStartNumbers(paper);
+
+  return (
+    <Document title={meta.title} author="Prashna" subject={`${meta.subject}, ${meta.className}`}>
+      <Page size="A4" style={styles.page}>
+        <Text style={styles.title}>{meta.title}</Text>
+        <View style={styles.meta}>
+          <Text style={styles.metaItem}>Subject: {meta.subject}</Text>
+          <Text style={styles.metaItem}>Class: {meta.className}</Text>
+          <Text style={styles.metaItem}>Questions: {paper.totalQuestions}</Text>
+          {paper.totalMarks !== null ? (
+            <Text style={styles.metaItem}>Maximum marks: {paper.totalMarks}</Text>
+          ) : null}
+        </View>
+        <View style={styles.rule} />
+        <View style={styles.student}>
+          {STUDENT_FIELDS.map((label) => (
+            <View key={label} style={styles.field}>
+              <Text>{label}</Text>
+              <View style={styles.fieldLine} />
+            </View>
+          ))}
+        </View>
+        {paper.sections.map((section, sectionIndex) => (
+          <View key={sectionIndex} style={styles.section}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            {section.instructions ? <Text style={styles.instructions}>{section.instructions}</Text> : null}
+            <View style={styles.questions}>
+              {section.questions.map((question, questionIndex) => (
+                <View key={questionIndex} style={styles.question} wrap={false}>
+                  <Text style={styles.number}>{starts[sectionIndex] + questionIndex}.</Text>
+                  <View style={styles.body}>
+                    <Text>{question.text}</Text>
+                    {question.options.map((option, optionIndex) => (
+                      <Text key={optionIndex} style={styles.option}>
+                        ({OPTION_LETTERS[optionIndex]}) {option}
+                      </Text>
+                    ))}
+                  </View>
+                  <Text style={styles.side}>
+                    {[
+                      question.difficulty ? DIFFICULTY_LABELS[question.difficulty] : null,
+                      question.marks !== null ? `[${question.marks}]` : null
+                    ]
+                      .filter(Boolean)
+                      .join("   ")}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+        <Text
+          style={styles.footer}
+          fixed
+          render={({ pageNumber, totalPages }) => `${meta.title}, page ${pageNumber} of ${totalPages}`}
+        />
+      </Page>
+    </Document>
+  );
+}
+
+/** Renders the paper to a PDF in the browser and saves it. */
+export async function downloadPaperPdf(paper: Paper, meta: PaperMeta) {
+  const blob = await pdf(<PaperDocument paper={paper} meta={meta} />).toBlob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = pdfFileName(meta.title);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

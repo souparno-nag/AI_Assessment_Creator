@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { AssignmentStatusView } from "@/components/assignments/AssignmentStatusView";
+import { RunView } from "@/components/run/RunView";
 
-export const metadata: Metadata = { title: "Generating" };
+export const metadata: Metadata = { title: "Progress" };
 
-export default async function AssignmentStatusPage({
-  params
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function ProgressPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <AssignmentStatusView assignmentId={id} />;
+  return <RunView assignmentId={id} />;
 }

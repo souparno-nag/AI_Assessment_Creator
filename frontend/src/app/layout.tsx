@@ -1,25 +1,30 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque } from "next/font/google";
-import { AppShell } from "@/components/layout/AppShell";
-import { StoreHydrator } from "@/components/StoreHydrator";
+import { Figtree, Playfair_Display } from "next/font/google";
+import { AppShell } from "@/components/shell/AppShell";
 import "./globals.css";
 
-const sans = Bricolage_Grotesque({
+const sans = Figtree({
   subsets: ["latin"],
   variable: "--font-sans",
   display: "swap"
 });
 
+const display = Playfair_Display({
+  subsets: ["latin"],
+  variable: "--font-display",
+  display: "swap"
+});
+
 export const metadata: Metadata = {
   title: {
-    default: "VedaAI · AI Assessment Creator",
-    template: "%s · VedaAI"
+    default: "Prashna",
+    template: "%s · Prashna"
   },
-  description: "Create AI-generated question papers for your classes."
+  description: "Brief Prashna in one sentence and get a question paper back, ready to print."
 };
 
 export const viewport: Viewport = {
-  themeColor: "#ECECEC"
+  themeColor: "#FFFFFF"
 };
 
 export default function RootLayout({
@@ -28,9 +33,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={sans.variable}>
-      <body className="font-sans">
-        <StoreHydrator />
+    <html lang="en" className={`${sans.variable} ${display.variable}`}>
+      <body>
         <AppShell>{children}</AppShell>
       </body>
     </html>

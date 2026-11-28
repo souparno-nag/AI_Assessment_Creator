@@ -1,63 +1,43 @@
 import type { Config } from "tailwindcss";
 
+/** Prashna tokens: a cool lilac page, deep indigo ink, violet for anything you can edit,
+ *  and a burnt orange reserved for the main action. */
 const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        canvas: "var(--color-canvas)",
-        ink: {
-          DEFAULT: "var(--color-ink)",
-          soft: "var(--color-ink-soft)",
-          muted: "var(--color-ink-muted)",
-          subtle: "var(--color-ink-subtle)",
-          faint: "var(--color-ink-faint)"
-        },
-        surface: {
-          DEFAULT: "var(--color-surface)",
-          muted: "var(--color-surface-muted)",
-          sunken: "var(--color-surface-sunken)"
-        },
-        line: {
-          DEFAULT: "var(--color-line)",
-          strong: "var(--color-line-strong)"
-        },
-        accent: {
-          DEFAULT: "var(--color-accent)",
-          ring: "var(--color-accent-ring)",
-          soft: "var(--color-accent-soft)"
-        },
-        success: {
-          DEFAULT: "var(--color-success)",
-          soft: "var(--color-success-soft)"
-        },
-        danger: {
-          DEFAULT: "var(--color-danger)",
-          soft: "var(--color-danger-soft)"
-        }
+        page: "#F3F2F8",
+        surface: "#FFFFFF",
+        ink: "#1F1B36",
+        muted: "#625E7C",
+        line: "#E2E0ED",
+        accent: { DEFAULT: "#C84500", hover: "#A83A00" },
+        spark: "#FF5701",
+        violet: { DEFAULT: "#5442C0", soft: "#ECE9FB", faint: "#F7F6FC" },
+        ok: { DEFAULT: "#1E7A4F", soft: "#E3F4EA" },
+        bad: { DEFAULT: "#B42318", soft: "#FEF0EE" },
+        easy: { DEFAULT: "#1C6B45", soft: "#E3F4EA" },
+        moderate: { DEFAULT: "#845400", soft: "#FFF1D6" },
+        hard: { DEFAULT: "#A3300B", soft: "#FFE3D8" }
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"]
+        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "Georgia", "serif"]
       },
       borderRadius: {
-        card: "var(--radius-card)",
-        panel: "var(--radius-panel)",
-        field: "var(--radius-field)"
+        card: "24px"
       },
       boxShadow: {
-        card: "var(--shadow-card)",
-        sidebar: "var(--shadow-sidebar)",
-        pill: "var(--shadow-pill)",
-        field: "var(--shadow-field)"
+        pop: "0 18px 44px rgba(31, 27, 54, 0.18)"
       },
       keyframes: {
-        shimmer: {
-          "0%": { transform: "translateX(-100%)" },
-          "100%": { transform: "translateX(100%)" }
+        "pulse-dot": {
+          "50%": { transform: "scale(0.6)", opacity: "0.5" }
         }
       },
       animation: {
-        shimmer: "shimmer 1.6s ease-in-out infinite"
+        "pulse-dot": "pulse-dot 1.4s ease-in-out infinite"
       }
     }
   },

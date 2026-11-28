@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { AssignmentsView } from "@/components/assignments/AssignmentsView";
+import { PapersView } from "@/components/papers/PapersView";
 
-export const metadata: Metadata = { title: "Assignments" };
+export const metadata: Metadata = { title: "Papers" };
 
-export default function AssignmentsPage() {
-  return <AssignmentsView />;
+export default function PapersPage() {
+  return <PapersView />;
 }

@@ -42,10 +42,15 @@ export type JobFailedEvent = {
   error: string;
 };
 
-/** What the assignments list keeps (and persists) for each created assignment. */
+/**
+ * What the browser keeps for each paper. The backend has no list endpoint yet, so the
+ * brief is stored too: Duplicate, Edit brief and Regenerate are built from it.
+ */
 export type AssignmentSummary = {
   id: string;
+  /** Display title: the topic, or "Subject, Class" when there is none. */
   title: string;
+  topic: string;
   subject: string;
   class: string;
   /** `YYYY-MM-DD` */
@@ -53,4 +58,24 @@ export type AssignmentSummary = {
   /** ISO timestamp */
   createdAt: string;
   status: AssignmentStatus;
+  questionTypes: QuestionTypeInput[];
+  instructions: string;
+  /** Name of the attached file. The file itself is not kept in the browser. */
+  fileName: string | null;
+  /** First time the browser saw the job writing. */
+  startedAt?: string;
+  /** First time the browser saw the job finish or fail. */
+  finishedAt?: string;
+  error?: string;
+};
+
+export type PaperNotification = {
+  /** `<assignmentId>:<kind>`, so each outcome is announced once. */
+  id: string;
+  assignmentId: string;
+  kind: "completed" | "failed";
+  title: string;
+  /** ISO timestamp */
+  at: string;
+  unread: boolean;
 };

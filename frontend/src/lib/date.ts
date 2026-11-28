@@ -27,20 +27,71 @@ export function isValidISODate(value: string): boolean {
   );
 }
 
-/** Formats a `YYYY-MM-DD` date or an ISO timestamp as `DD-MM-YYYY`. */
-export function formatDisplayDate(value: string): string {
+/** Parses `YYYY-MM-DD` as a local date, or any other date string as usual. */
+function toDate(value: string): Date | null {
   const match = ISO_DATE.exec(value);
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value);
 
-  if (match) {
-    const [, year, month, day] = match;
-    return `${day}-${month}-${year}`;
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** "5 Dec 2026" */
+export function formatDate(value: string): string {
+  const date = toDate(value);
+  return date
+    ? date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    : value;
+}
+
+/** "5 Dec" */
+export function formatShortDate(value: string): string {
+  const date = toDate(value);
+  return date ? date.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : value;
+}
+
+/** "14:05" */
+export function formatTime(value: string): string {
+  const date = toDate(value);
+  return date ? date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+}
+
+/** "Sent just now", "Sent 5 min ago", "Sent yesterday", "Sent 12 Jun". */
+export function formatSent(value: string, now: Date = new Date()): string {
+  const relative = formatRelativeTime(value, now);
+  const lead = relative === "Just now" || relative === "Yesterday" ? relative.toLowerCase() : relative;
+  return relative ? `Sent ${lead}` : "";
+}
+
+/** "Just now", "5 min ago", "3 h ago", "Yesterday", then "5 Dec". */
+export function formatRelativeTime(value: string, now: Date = new Date()): string {
+  const date = toDate(value);
+
+  if (!date) {
+    return "";
   }
 
-  const date = new Date(value);
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60000);
 
-  if (Number.isNaN(date.getTime())) {
-    return value;
+  if (minutes < 1) {
+    return "Just now";
   }
 
-  return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()}`;
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+
+  if (minutes < 60 * 24 && date.getDate() === now.getDate()) {
+    return `${Math.floor(minutes / 60)} h ago`;
+  }
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+
+  if (toISODate(date) === toISODate(yesterday)) {
+    return "Yesterday";
+  }
+
+  return formatShortDate(toISODate(date));
 }

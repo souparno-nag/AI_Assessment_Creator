@@ -4,69 +4,25 @@
 
 :root {
   color-scheme: light;
-
-  /* Design tokens (sampled from the VedaAI Figma exports) */
-  --color-canvas: #ececec;
-  --color-ink: #181818;
-  --color-ink-soft: #303030;
-  --color-ink-muted: #5e5e5e;
-  --color-ink-subtle: #9e9e9e;
-  --color-ink-faint: #c4c4c4;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f6f6f6;
-  --color-surface-sunken: #f0f0f0;
-  --color-line: #e2e2e2;
-  --color-line-strong: #cfcfcf;
-  --color-accent: #ff621f;
-  --color-accent-ring: #fe8764;
-  --color-accent-soft: #fff1ea;
-  --color-success: #4abe6b;
-  --color-success-soft: #e9f7ee;
-  --color-danger: #d92d20;
-  --color-danger-soft: #fef3f2;
-
-  --radius-card: 28px;
-  --radius-panel: 20px;
-  --radius-field: 16px;
-
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 12px 32px rgba(16, 24, 40, 0.06);
-  --shadow-sidebar: 0 16px 48px rgba(0, 0, 0, 0.1);
-  --shadow-pill: 0 10px 24px rgba(0, 0, 0, 0.18);
-  --shadow-field: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 
 @layer base {
   html {
-    background-color: var(--color-canvas);
-    /* Keep focused/scrolled-to elements clear of the sticky mobile header and fixed bottom nav */
-    scroll-padding-top: 5rem;
-    scroll-padding-bottom: 7rem;
-  }
-
-  @media (min-width: 1024px) {
-    html {
-      scroll-padding-top: 6rem;
-      scroll-padding-bottom: 1rem;
-    }
+    background-color: #f3f2f8;
+    scroll-padding-top: 5.5rem;
   }
 
   body {
-    margin: 0;
-    min-height: 100vh;
-    color: var(--color-ink);
-    background-color: var(--color-canvas);
-    background-image: linear-gradient(180deg, #eeeeee 0%, #e4e4e4 55%, #d6d6d6 100%);
-    background-attachment: fixed;
-    -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
+    @apply min-h-screen bg-page font-sans text-base text-ink antialiased;
+    font-variant-numeric: tabular-nums;
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid #5442c0;
     outline-offset: 2px;
   }
 
-  /* Steppers use number inputs; the native spin buttons are replaced by − / + */
+  /* Steppers use number inputs; their own − / + buttons replace the native spinners */
   input[type="number"]::-webkit-outer-spin-button,
   input[type="number"]::-webkit-inner-spin-button {
     -webkit-appearance: none;
@@ -77,32 +33,76 @@
     -moz-appearance: textfield;
     appearance: textfield;
   }
-
-  /* The native date picker indicator is stretched invisibly over the custom calendar icon */
-  .date-input::-webkit-calendar-picker-indicator {
-    position: absolute;
-    right: 0.75rem;
-    width: 1.5rem;
-    height: 1.5rem;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  .date-input[data-empty="true"]::-webkit-datetime-edit {
-    color: var(--color-ink-subtle);
-  }
 }
 
 @layer components {
-  .field-input {
-    @apply h-11 w-full rounded-full border border-line bg-surface px-4 text-sm text-ink shadow-field transition-colors placeholder:text-ink-subtle hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-danger;
+  .btn-primary {
+    @apply inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-accent px-5 font-bold text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60;
   }
 
-  .btn-dark {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 font-medium text-white shadow-pill transition hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-70;
+  .btn-ghost {
+    @apply inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-4 font-semibold text-ink transition-colors hover:border-violet disabled:cursor-not-allowed disabled:opacity-60;
   }
 
-  .btn-light {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-surface px-5 font-medium text-ink shadow-field transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60;
+  .icon-btn {
+    @apply grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-violet-soft hover:text-ink disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent;
+  }
+
+  .card {
+    @apply rounded-card border border-line bg-surface;
+  }
+
+  /* A fill-in blank inside the brief sentence: it takes the sentence's type and grows with its text */
+  .blank {
+    font: inherit;
+    color: #5442c0;
+    background: transparent;
+    border: 0;
+    border-bottom: 2px dashed rgba(84, 66, 192, 0.5);
+    border-radius: 6px 6px 0 0;
+    padding: 0 0.08em;
+    margin: 0 0.04em;
+    min-width: 3ch;
+    max-width: 100%;
+    field-sizing: content;
+  }
+
+  .blank::placeholder {
+    color: rgba(84, 66, 192, 0.45);
+    font-style: italic;
+  }
+
+  .blank:focus {
+    outline: none;
+    background: #ece9fb;
+    border-bottom-style: solid;
+    border-bottom-color: #5442c0;
+  }
+
+  .blank[aria-invalid="true"] {
+    color: #b42318;
+    border-bottom-color: #b42318;
+  }
+
+  .blank[aria-invalid="true"]::placeholder {
+    color: rgba(180, 35, 24, 0.6);
+  }
+
+  .blank-date::-webkit-calendar-picker-indicator {
+    width: 0.55em;
+    height: 0.55em;
+    margin-left: 0.15em;
+    opacity: 0.45;
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

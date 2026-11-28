@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSocket } from "@/test/fake-socket";
+import { makeSummary } from "@/test/factories";
 import { ApiError, getAssignmentStatus } from "@/lib/api";
-import { useAssessmentStore } from "@/store/assessment-store";
-import type { AssignmentSummary } from "@/types/assignment";
+import { STORAGE_KEY, useAssessmentStore } from "@/store/assessment-store";
+import { useToastStore } from "@/store/toast-store";
+import type { AssignmentStatus } from "@/types/assignment";
 
 vi.mock("socket.io-client", async () => (await import("@/test/fake-socket")).socketIoClientMock);
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -12,18 +14,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 
 const statusMock = vi.mocked(getAssignmentStatus);
 
-const summary = (id: string, overrides: Partial<AssignmentSummary> = {}): AssignmentSummary => ({
-  id,
-  title: `Assignment ${id}`,
-  subject: "Science",
-  class: "8",
-  dueDate: "2030-01-01",
-  createdAt: "2029-12-01T10:00:00.000Z",
-  status: "pending",
-  ...overrides
-});
-
-const statusResponse = (assignmentId: string, status: "pending" | "processing" | "completed" | "failed", progress = 0) => ({
+const statusResponse = (assignmentId: string, status: AssignmentStatus, progress = 0) => ({
   assignmentId,
   status,
   progress,
@@ -35,21 +26,34 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   fakeSocket.reset();
-  useAssessmentStore.setState({ assignments: [], current: null, socket: { connected: false } });
+  useToastStore.setState({ toast: null });
+  useAssessmentStore.setState({ assignments: [], notifications: [], current: null, socket: { connected: false } });
 });
 
 describe("assessment store", () => {
-  it("adds assignments to the front of the list and persists only the list", () => {
+  it("adds papers to the front of the list and persists the list and notifications only", () => {
     const { addAssignment } = useAssessmentStore.getState();
 
-    addAssignment(summary("a1"));
-    addAssignment(summary("a2"));
+    addAssignment(makeSummary({ id: "a1" }));
+    addAssignment(makeSummary({ id: "a2" }));
 
     expect(useAssessmentStore.getState().assignments.map((item) => item.id)).toEqual(["a2", "a1"]);
 
-    const stored = JSON.parse(window.localStorage.getItem("vedaai-assignments") ?? "{}");
-    expect(Object.keys(stored.state)).toEqual(["assignments"]);
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(Object.keys(stored.state).sort()).toEqual(["assignments", "notifications"]);
     expect(stored.state.assignments).toHaveLength(2);
+  });
+
+  it("removes a paper and restores it in place", () => {
+    const store = useAssessmentStore.getState();
+    ["a1", "a2", "a3"].forEach((id) => store.addAssignment(makeSummary({ id })));
+
+    const removed = store.removeAssignment("a2");
+    expect(useAssessmentStore.getState().assignments.map((item) => item.id)).toEqual(["a3", "a1"]);
+
+    store.restoreAssignment(removed!.item, removed!.index);
+    expect(useAssessmentStore.getState().assignments.map((item) => item.id)).toEqual(["a3", "a2", "a1"]);
+    expect(store.removeAssignment("missing")).toBeNull();
   });
 
   it("registers socket handlers once and tracks the connection", () => {
@@ -86,45 +90,72 @@ describe("assessment store", () => {
       assignmentId: "a1",
       status: "processing",
       progress: 25,
-      message: "processing message",
       error: null
     });
   });
 
-  it("jobCompleted updates the watched assignment and its list entry", async () => {
+  it("jobCompleted updates the watched paper, its list entry and the bell without a toast", async () => {
     const store = useAssessmentStore.getState();
-    store.addAssignment(summary("a1"));
-    store.addAssignment(summary("a2"));
-    statusMock.mockResolvedValue(statusResponse("a1", "processing", 25));
+    store.addAssignment(makeSummary({ id: "a1" }));
+    store.addAssignment(makeSummary({ id: "a2" }));
+    // Connecting also follows a2, which is still in flight; it stays queued.
+    statusMock.mockImplementation(async (id) => statusResponse(id, id === "a1" ? "processing" : "pending", 25));
     await store.watchAssignment("a1");
+    await flush();
+    expect(fakeSocket.joins.map((join) => join.assignmentId).sort()).toEqual(["a1", "a2"]);
 
     fakeSocket.trigger("jobCompleted", { assignmentId: "a1", output: { sections: [] } });
 
     const state = useAssessmentStore.getState();
-    expect(state.current).toMatchObject({ assignmentId: "a1", status: "completed", progress: 100, error: null });
-    expect(state.assignments.find((item) => item.id === "a1")?.status).toBe("completed");
+    expect(state.current).toMatchObject({ assignmentId: "a1", status: "completed", progress: 100 });
+    const a1 = state.assignments.find((item) => item.id === "a1");
+    expect(a1).toMatchObject({ status: "completed" });
+    expect(a1?.startedAt).toBeTruthy();
+    expect(a1?.finishedAt).toBeTruthy();
     expect(state.assignments.find((item) => item.id === "a2")?.status).toBe("pending");
+    expect(state.notifications).toEqual([
+      expect.objectContaining({ id: "a1:completed", kind: "completed", title: "Electricity and circuits", unread: false })
+    ]);
+    expect(useToastStore.getState().toast).toBeNull();
   });
 
-  it("jobFailed stores the error on the watched assignment and its list entry", async () => {
+  it("jobFailed for a paper nobody is watching adds an unread notification and a toast", async () => {
     const store = useAssessmentStore.getState();
-    store.addAssignment(summary("a1"));
-    statusMock.mockResolvedValue(statusResponse("a1", "pending"));
-    await store.watchAssignment("a1");
+    store.addAssignment(makeSummary({ id: "a1", title: "Light" }));
+    store.connectSocket();
 
-    fakeSocket.trigger("jobFailed", { assignmentId: "a1", error: "OpenRouter 429" });
+    fakeSocket.trigger("jobFailed", { assignmentId: "a1", error: "OpenRouter request failed with 429" });
 
     const state = useAssessmentStore.getState();
-    expect(state.current).toMatchObject({ status: "failed", error: "OpenRouter 429" });
-    expect(state.assignments[0].status).toBe("failed");
+    expect(state.assignments[0]).toMatchObject({ status: "failed", error: "OpenRouter request failed with 429" });
+    expect(state.notifications[0]).toMatchObject({ id: "a1:failed", unread: true });
+    expect(useToastStore.getState().toast).toMatchObject({
+      message: "Light couldn't be written.",
+      action: { label: "See why", href: "/assignments/a1/status" }
+    });
+
+    // The same outcome is only announced once.
+    fakeSocket.trigger("jobFailed", { assignmentId: "a1", error: "again" });
+    expect(useAssessmentStore.getState().notifications).toHaveLength(1);
   });
 
-  it("events for another assignment only update that list entry", async () => {
+  it("quiet updates record the outcome as read without a toast", () => {
     const store = useAssessmentStore.getState();
-    store.addAssignment(summary("a1"));
-    store.addAssignment(summary("a2"));
-    statusMock.mockResolvedValue(statusResponse("a1", "processing", 25));
+    store.addAssignment(makeSummary({ id: "a1" }));
+
+    store.setCurrentStatus({ assignmentId: "a1", status: "completed", quiet: true });
+
+    expect(useAssessmentStore.getState().notifications[0]).toMatchObject({ unread: false });
+    expect(useToastStore.getState().toast).toBeNull();
+  });
+
+  it("events for another paper only update that list entry", async () => {
+    const store = useAssessmentStore.getState();
+    store.addAssignment(makeSummary({ id: "a1" }));
+    store.addAssignment(makeSummary({ id: "a2" }));
+    statusMock.mockImplementation(async (id) => statusResponse(id, id === "a1" ? "processing" : "pending", 25));
     await store.watchAssignment("a1");
+    await flush();
 
     fakeSocket.trigger("jobCompleted", { assignmentId: "a2", output: {} });
 
@@ -147,12 +178,31 @@ describe("assessment store", () => {
     expect(useAssessmentStore.getState().current?.status).toBe("completed");
   });
 
-  it("marks the assignment as not found on a 404", async () => {
+  it("marks the paper as not found on a 404", async () => {
     statusMock.mockRejectedValue(new ApiError(404, "Assignment not found"));
 
     await useAssessmentStore.getState().watchAssignment("missing");
 
     expect(useAssessmentStore.getState().current).toMatchObject({ notFound: true, status: null });
+  });
+
+  it("follows papers still in flight and hears that one finished while away", async () => {
+    const store = useAssessmentStore.getState();
+    store.addAssignment(makeSummary({ id: "done", status: "completed" }));
+    store.addAssignment(makeSummary({ id: "waiting", status: "pending", title: "Fractions" }));
+    statusMock.mockResolvedValue(statusResponse("waiting", "completed", 100));
+
+    store.syncInFlight();
+    await flush();
+
+    expect(fakeSocket.joins.map((join) => join.assignmentId)).toEqual(["waiting"]);
+    expect(useAssessmentStore.getState().assignments.find((item) => item.id === "waiting")?.status).toBe("completed");
+    expect(useAssessmentStore.getState().notifications[0]).toMatchObject({ id: "waiting:completed", unread: true });
+    expect(useToastStore.getState().toast?.message).toBe("Fractions is ready.");
+
+    // Already joined on this connection: nothing to do.
+    store.syncInFlight();
+    expect(fakeSocket.joins).toHaveLength(1);
   });
 
   it("re-joins the room and refreshes the status after a reconnect", async () => {
@@ -169,7 +219,22 @@ describe("assessment store", () => {
     expect(useAssessmentStore.getState().current?.status).toBe("completed");
   });
 
-  it("unwatchAssignment clears the current assignment", async () => {
+  it("marks notifications read", () => {
+    useAssessmentStore.setState({
+      notifications: [
+        { id: "a:completed", assignmentId: "a", kind: "completed", title: "A", at: "2030-01-01T00:00:00Z", unread: true },
+        { id: "b:failed", assignmentId: "b", kind: "failed", title: "B", at: "2030-01-01T00:00:00Z", unread: true }
+      ]
+    });
+
+    useAssessmentStore.getState().markNotificationRead("a:completed");
+    expect(useAssessmentStore.getState().notifications.map((item) => item.unread)).toEqual([false, true]);
+
+    useAssessmentStore.getState().markAllNotificationsRead();
+    expect(useAssessmentStore.getState().notifications.every((item) => !item.unread)).toBe(true);
+  });
+
+  it("unwatchAssignment clears the current paper", async () => {
     statusMock.mockResolvedValue(statusResponse("a1", "pending"));
     await useAssessmentStore.getState().watchAssignment("a1");
 

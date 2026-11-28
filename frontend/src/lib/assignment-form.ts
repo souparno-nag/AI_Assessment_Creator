@@ -1,15 +1,21 @@
 import { z } from "zod";
-import type { ApiIssue, QuestionTypeInput } from "@/types/assignment";
+import type { ApiIssue, AssignmentSummary, QuestionTypeInput } from "@/types/assignment";
 import { isValidISODate, toISODate, todayISO } from "./date";
 
-export const QUESTION_TYPE_OPTIONS = [
-  "Multiple Choice Questions",
-  "Short Questions",
-  "Diagram/Graph-Based Questions",
-  "Numerical Problems"
+/** Labels sent to the backend as `type`, with the words the brief sentence uses for them. */
+export const QUESTION_TYPES = [
+  { label: "Multiple Choice Questions", short: "multiple choice", one: "multiple-choice question", many: "multiple-choice questions" },
+  { label: "Short Questions", short: "short answer", one: "short-answer question", many: "short-answer questions" },
+  { label: "Diagram/Graph-Based Questions", short: "diagram or graph", one: "diagram or graph question", many: "diagram or graph questions" },
+  { label: "Numerical Problems", short: "numerical", one: "numerical problem", many: "numerical problems" }
 ] as const;
 
-export type QuestionTypeOption = (typeof QUESTION_TYPE_OPTIONS)[number];
+export const QUESTION_TYPE_OPTIONS = QUESTION_TYPES.map((type) => type.label) as [
+  (typeof QUESTION_TYPES)[number]["label"],
+  ...(typeof QUESTION_TYPES)[number]["label"][]
+];
+
+export type QuestionTypeOption = (typeof QUESTION_TYPES)[number]["label"];
 
 export type NumberLimits = { min: number; max: number };
 
@@ -28,9 +34,33 @@ export const ACCEPTED_FILE_TYPES: Record<string, string[]> = {
 const ACCEPTED_EXTENSIONS = Object.values(ACCEPTED_FILE_TYPES).flat();
 const TEXT_EXTENSIONS = [".txt", ".md"];
 
-export const FILE_TYPE_ERROR = "Only PDF, TXT or MD files are supported.";
-export const FILE_SIZE_ERROR = "File is larger than 10MB.";
-export const FILE_COUNT_ERROR = "Upload a single file.";
+export const FILE_TYPE_ERROR = "Use a PDF, TXT or MD file. Prashna reads the text in it.";
+export const FILE_SIZE_ERROR = "That file is over 10 MB. Attach a smaller one.";
+export const FILE_COUNT_ERROR = "Attach one file at a time.";
+export const COUNT_ERROR = "Use a whole number of questions from 1 to 50";
+export const MARKS_ERROR = "Use whole marks from 1 to 20";
+
+function typeMeta(label: string) {
+  return QUESTION_TYPES.find((type) => type.label === label);
+}
+
+/** "multiple-choice question" / "multiple-choice questions" */
+export function questionNoun(label: string, count: number) {
+  const meta = typeMeta(label);
+
+  if (!meta) {
+    return label.toLowerCase();
+  }
+
+  return count === 1 ? meta.one : meta.many;
+}
+
+/** "10 multiple choice, 5 short answer" */
+export function describeQuestionMix(rows: ReadonlyArray<QuestionTypeInput>) {
+  return rows
+    .map((row) => `${row.count} ${typeMeta(row.type)?.short ?? row.type.toLowerCase()}`)
+    .join(", ");
+}
 
 const hasExtension = (name: string, extensions: string[]) => {
   const lower = name.toLowerCase();
@@ -54,50 +84,29 @@ export function getFileError(file: Pick<File, "name" | "size">): string | null {
   return null;
 }
 
-const requiredText = (label: string) =>
-  z
-    .string()
-    .trim()
-    .min(1, `${label} is required`)
-    .max(TEXT_FIELD_MAX, `${label} must be ${TEXT_FIELD_MAX} characters or fewer`);
+const text = (required: string | null, tooLong: string) => {
+  const base = z.string().trim();
+  return (required ? base.min(1, required) : base).max(TEXT_FIELD_MAX, tooLong);
+};
 
-const wholeNumber = (
-  messages: { missing: string; integer: string; min: string; max: string },
-  limits: NumberLimits
-) =>
+const wholeNumber = (message: string, limits: NumberLimits) =>
   z
-    .number({ invalid_type_error: messages.missing, required_error: messages.missing })
-    .int(messages.integer)
-    .min(limits.min, messages.min)
-    .max(limits.max, messages.max);
+    .number({ invalid_type_error: message, required_error: message })
+    .int(message)
+    .min(limits.min, message)
+    .max(limits.max, message);
 
 export const questionTypeRowSchema = z.object({
   type: z.enum(QUESTION_TYPE_OPTIONS, {
-    errorMap: () => ({ message: "Choose a question type" })
+    errorMap: () => ({ message: "Choose a kind of question" })
   }),
-  count: wholeNumber(
-    {
-      missing: "Enter the number of questions",
-      integer: "Number of questions must be a whole number",
-      min: `At least ${QUESTION_COUNT_LIMITS.min} question`,
-      max: `At most ${QUESTION_COUNT_LIMITS.max} questions`
-    },
-    QUESTION_COUNT_LIMITS
-  ),
-  marksPer: wholeNumber(
-    {
-      missing: "Enter the marks",
-      integer: "Marks must be a whole number",
-      min: `At least ${MARKS_LIMITS.min} mark`,
-      max: `At most ${MARKS_LIMITS.max} marks`
-    },
-    MARKS_LIMITS
-  )
+  count: wholeNumber(COUNT_ERROR, QUESTION_COUNT_LIMITS),
+  marksPer: wholeNumber(MARKS_ERROR, MARKS_LIMITS)
 });
 
 const fileSchema = z
   .custom<File>((value) => typeof File !== "undefined" && value instanceof File, {
-    message: "Invalid file"
+    message: "Attach a file"
   })
   .superRefine((file, ctx) => {
     const error = getFileError(file);
@@ -108,24 +117,22 @@ const fileSchema = z
   });
 
 export const assignmentFormSchema = z.object({
-  subject: requiredText("Subject"),
-  class: requiredText("Class"),
+  subject: text("Add a subject", "Keep the subject under 100 characters"),
+  class: text("Add the class", "Keep the class under 100 characters"),
+  topic: text(null, "Keep the topic under 100 characters"),
   file: fileSchema.nullable(),
   dueDate: z.string().superRefine((value, ctx) => {
     if (!value) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Due date is required" });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Pick a due date" });
     } else if (!isValidISODate(value)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter a valid date" });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter a real date" });
     } else if (value < todayISO()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Due date must be today or later"
-      });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Pick a due date that isn't in the past" });
     }
   }),
   questionTypes: z
     .array(questionTypeRowSchema)
-    .min(1, "Add at least one question type")
+    .min(1, "Add at least one kind of question")
     .superRefine((rows, ctx) => {
       const seen = new Set<string>();
 
@@ -133,7 +140,7 @@ export const assignmentFormSchema = z.object({
         if (seen.has(row.type)) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: "This question type is already added",
+            message: "This kind of question is already in the paper",
             path: [index, "type"]
           });
         }
@@ -144,7 +151,7 @@ export const assignmentFormSchema = z.object({
   additionalInstructions: z
     .string()
     .trim()
-    .max(INSTRUCTIONS_MAX, `Keep it under ${INSTRUCTIONS_MAX} characters`)
+    .max(INSTRUCTIONS_MAX, `Keep this under ${INSTRUCTIONS_MAX} characters`)
 });
 
 export type AssignmentFormValues = z.infer<typeof assignmentFormSchema>;
@@ -154,10 +161,31 @@ export function createDefaultValues(): AssignmentFormValues {
   return {
     subject: "",
     class: "",
+    topic: "",
     file: null,
     dueDate: "",
     questionTypes: [{ type: QUESTION_TYPE_OPTIONS[0], count: 5, marksPer: 1 }],
     additionalInstructions: ""
+  };
+}
+
+const isQuestionType = (value: string): value is QuestionTypeOption =>
+  (QUESTION_TYPE_OPTIONS as readonly string[]).includes(value);
+
+/** Form values for "Duplicate" and "Edit brief". A due date that has passed is cleared. */
+export function formValuesFromSummary(summary: AssignmentSummary): AssignmentFormValues {
+  const rows = summary.questionTypes
+    .filter((row) => isQuestionType(row.type))
+    .map((row) => ({ type: row.type as QuestionTypeOption, count: row.count, marksPer: row.marksPer }));
+
+  return {
+    subject: summary.subject,
+    class: summary.class,
+    topic: summary.topic,
+    file: null,
+    dueDate: summary.dueDate >= todayISO() ? summary.dueDate : "",
+    questionTypes: rows.length > 0 ? rows : createDefaultValues().questionTypes,
+    additionalInstructions: summary.instructions
   };
 }
 
@@ -187,7 +215,7 @@ export function clampToLimits(value: number, limits: NumberLimits) {
   return Math.min(limits.max, Math.max(limits.min, Math.trunc(value)));
 }
 
-/** The value a stepper's − / + button moves to (empty input starts from the minimum). */
+/** The value a stepper's − / + button moves to (an empty input starts from the minimum). */
 export function stepValue(current: number, delta: number, limits: NumberLimits) {
   if (!Number.isFinite(current)) {
     return limits.min;
@@ -203,9 +231,9 @@ export function getNextUnusedType(
   return QUESTION_TYPE_OPTIONS.find((option) => !used.has(option));
 }
 
-/** Matches the backend's default so the list and the server agree on the title. */
-export function buildAssignmentTitle(subject: string, className: string) {
-  return `${subject.trim()} ${className.trim()} Assignment`;
+/** The topic when there is one, otherwise "Subject, Class". Sent to the backend as `title`. */
+export function buildAssignmentTitle(subject: string, className: string, topic = "") {
+  return topic.trim() || `${subject.trim()}, ${className.trim()}`;
 }
 
 /** Normalises a date input value (or `Date`) to `YYYY-MM-DD`. */
@@ -227,6 +255,19 @@ export type AssignmentSubmission = Omit<AssignmentFormValues, "dueDate" | "quest
   questionTypes: QuestionTypeInput[];
 };
 
+/** A stored brief as a submission, for Regenerate and Try again (files are not kept). */
+export function submissionFromSummary(summary: AssignmentSummary): AssignmentSubmission {
+  return {
+    subject: summary.subject,
+    class: summary.class,
+    topic: summary.topic,
+    file: null,
+    dueDate: summary.dueDate,
+    questionTypes: summary.questionTypes,
+    additionalInstructions: summary.instructions
+  };
+}
+
 /** Builds the multipart body expected by `POST /api/assignments`. */
 export function buildAssignmentFormData(values: AssignmentSubmission): FormData {
   const formData = new FormData();
@@ -234,7 +275,7 @@ export function buildAssignmentFormData(values: AssignmentSubmission): FormData 
   const className = values.class.trim();
   const instructions = values.additionalInstructions.trim();
 
-  formData.append("title", buildAssignmentTitle(subject, className));
+  formData.append("title", buildAssignmentTitle(subject, className, values.topic));
   formData.append("subject", subject);
   formData.append("class", className);
   formData.append("dueDate", formatDueDate(values.dueDate));
@@ -256,7 +297,7 @@ export function buildAssignmentFormData(values: AssignmentSubmission): FormData 
   return formData;
 }
 
-const TOP_LEVEL_FIELDS = ["subject", "class", "dueDate", "additionalInstructions", "file"] as const;
+const TOP_LEVEL_FIELDS = ["subject", "class", "topic", "dueDate", "additionalInstructions", "file"] as const;
 const ROW_FIELDS = ["type", "count", "marksPer"] as const;
 
 type TopLevelField = (typeof TOP_LEVEL_FIELDS)[number];
@@ -270,12 +311,11 @@ export function mapServerIssues(issues: ApiIssue[]) {
   const formErrors: string[] = [];
 
   for (const issue of issues) {
-    const [head, index, key] = issue.path;
+    const [rawHead, index, key] = issue.path;
+    // The topic travels to the backend as `title`.
+    const head = rawHead === "title" ? "topic" : rawHead;
 
-    if (
-      issue.path.length === 1 &&
-      (TOP_LEVEL_FIELDS as readonly unknown[]).includes(head)
-    ) {
+    if (issue.path.length === 1 && (TOP_LEVEL_FIELDS as readonly unknown[]).includes(head)) {
       fieldErrors.push({ name: head as TopLevelField, message: issue.message });
     } else if (
       head === "questionTypes" &&
@@ -300,21 +340,21 @@ export function formatFileSize(bytes: number) {
   }
 
   if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${Math.round(bytes / 1024)} KB`;
   }
 
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** First `lineCount` non-empty lines of a text file, for the upload preview. */
+/** First `lineCount` non-empty lines of a text file, for the attachment preview. */
 export function readTextPreview(file: Blob, lineCount = 3): Promise<string[]> {
   return new Promise((resolve) => {
     const reader = new FileReader();
 
     reader.onload = () => {
-      const text = typeof reader.result === "string" ? reader.result : "";
+      const content = typeof reader.result === "string" ? reader.result : "";
       resolve(
-        text
+        content
           .split(/\r?\n/)
           .map((line) => line.trimEnd())
           .filter((line) => line.trim().length > 0)
@@ -325,3 +365,5 @@ export function readTextPreview(file: Blob, lineCount = 3): Promise<string[]> {
     reader.readAsText(file.slice(0, 16 * 1024));
   });
 }
+
+export const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);

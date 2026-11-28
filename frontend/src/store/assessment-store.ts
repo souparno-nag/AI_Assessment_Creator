@@ -3,15 +3,19 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { ApiError, getAssignmentStatus } from "@/lib/api";
 import { socket } from "@/lib/socket";
+import { showToast } from "@/store/toast-store";
 import type {
   AssignmentStatus,
   AssignmentSummary,
   JobCompletedEvent,
-  JobFailedEvent
+  JobFailedEvent,
+  PaperNotification
 } from "@/types/assignment";
 
 /** How long to wait for the `joinAssignment` ack before fetching the status anyway. */
 export const JOIN_TIMEOUT_MS = 5000;
+export const STORAGE_KEY = "prashna-papers";
+const MAX_NOTIFICATIONS = 30;
 
 export type CurrentAssignment = {
   assignmentId: string;
@@ -27,21 +31,31 @@ export type CurrentAssignment = {
   loadError: string | null;
 };
 
-export type CurrentStatusUpdate = { assignmentId: string } & Partial<
-  Omit<CurrentAssignment, "assignmentId">
->;
+export type CurrentStatusUpdate = {
+  assignmentId: string;
+  /** The person is already looking at the result: record it as read and don't toast. */
+  quiet?: boolean;
+} & Partial<Omit<CurrentAssignment, "assignmentId">>;
 
 type AssessmentState = {
   assignments: AssignmentSummary[];
+  notifications: PaperNotification[];
   current: CurrentAssignment | null;
   socket: { connected: boolean };
   addAssignment: (assignment: AssignmentSummary) => void;
+  /** Removes a paper from this browser's list; returns what is needed to undo it. */
+  removeAssignment: (id: string) => { item: AssignmentSummary; index: number } | null;
+  restoreAssignment: (item: AssignmentSummary, index: number) => void;
   setCurrentStatus: (update: CurrentStatusUpdate) => void;
   refreshStatus: (assignmentId: string) => Promise<void>;
   connectSocket: () => void;
+  /** Follows every paper that is still queued or writing, so the bell hears when it ends. */
+  syncInFlight: () => void;
   watchAssignment: (assignmentId: string) => Promise<void>;
   unwatchAssignment: () => void;
   disconnectSocket: () => void;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
 };
 
 const isTerminal = (status: AssignmentStatus | null | undefined) =>
@@ -60,14 +74,14 @@ function nextStatus(
 }
 
 let handlersRegistered = false;
-/** The room joined on the current connection (rooms are lost when the socket disconnects). */
-let joinedRoom: string | null = null;
+/** Rooms joined on the current connection (the server forgets them when the socket drops). */
+const joinedRooms = new Set<string>();
 
 export const useAssessmentStore = create<AssessmentState>()(
   persist(
     (set, get) => {
       const joinRoom = (assignmentId: string) => {
-        joinedRoom = assignmentId;
+        joinedRooms.add(assignmentId);
 
         return new Promise<void>((resolve) => {
           // The ack fires once the socket is in the room (or with an error after the timeout).
@@ -82,6 +96,7 @@ export const useAssessmentStore = create<AssessmentState>()(
 
       return {
         assignments: [],
+        notifications: [],
         current: null,
         socket: { connected: false },
 
@@ -93,28 +108,104 @@ export const useAssessmentStore = create<AssessmentState>()(
             ]
           })),
 
-        setCurrentStatus: (update) =>
+        removeAssignment: (id) => {
+          const { assignments } = get();
+          const index = assignments.findIndex((item) => item.id === id);
+
+          if (index < 0) {
+            return null;
+          }
+
+          set({ assignments: assignments.filter((item) => item.id !== id) });
+          return { item: assignments[index], index };
+        },
+
+        restoreAssignment: (item, index) =>
           set((state) => {
-            const { assignmentId, ...patch } = update;
-            const current =
-              state.current?.assignmentId === assignmentId
-                ? {
-                    ...state.current,
-                    ...patch,
-                    status: nextStatus(state.current.status, patch.status)
-                  }
-                : state.current;
+            if (state.assignments.some((existing) => existing.id === item.id)) {
+              return state;
+            }
 
-            const assignments = patch.status
-              ? state.assignments.map((item) =>
-                  item.id === assignmentId
-                    ? { ...item, status: nextStatus(item.status, patch.status) ?? item.status }
-                    : item
-                )
-              : state.assignments;
-
-            return { current, assignments };
+            const assignments = [...state.assignments];
+            assignments.splice(Math.min(index, assignments.length), 0, item);
+            return { assignments };
           }),
+
+        setCurrentStatus: (update) => {
+          const { assignmentId, quiet = false, ...patch } = update;
+          const state = get();
+          const now = new Date().toISOString();
+          const watching = state.current?.assignmentId === assignmentId;
+          const seen = watching || quiet;
+          const created: PaperNotification[] = [];
+
+          const current = watching && state.current
+            ? { ...state.current, ...patch, status: nextStatus(state.current.status, patch.status) }
+            : state.current;
+
+          const assignments = patch.status
+            ? state.assignments.map((item) => {
+                if (item.id !== assignmentId) {
+                  return item;
+                }
+
+                const status = nextStatus(item.status, patch.status) ?? item.status;
+
+                if (status === item.status) {
+                  return status === "failed" && patch.error && patch.error !== item.error
+                    ? { ...item, error: patch.error }
+                    : item;
+                }
+
+                const next: AssignmentSummary = { ...item, status };
+
+                if (status === "processing") {
+                  next.startedAt = item.startedAt ?? now;
+                }
+
+                if (status === "completed" || status === "failed") {
+                  next.finishedAt = item.finishedAt ?? now;
+                  next.error = status === "failed" ? patch.error ?? item.error : undefined;
+                  created.push({
+                    id: `${assignmentId}:${status}`,
+                    assignmentId,
+                    kind: status,
+                    title: item.title,
+                    at: now,
+                    // Someone watching the page already sees the result.
+                    unread: !seen
+                  });
+                }
+
+                return next;
+              })
+            : state.assignments;
+
+          const fresh = created.filter(
+            (notification) => !state.notifications.some((existing) => existing.id === notification.id)
+          );
+
+          set({
+            current,
+            assignments,
+            notifications: fresh.length
+              ? [...fresh, ...state.notifications].slice(0, MAX_NOTIFICATIONS)
+              : state.notifications
+          });
+
+          for (const notification of fresh) {
+            if (notification.unread) {
+              showToast(
+                notification.kind === "completed"
+                  ? `${notification.title} is ready.`
+                  : `${notification.title} couldn't be written.`,
+                notification.kind === "completed"
+                  ? { label: "Open", href: `/assignments/${assignmentId}` }
+                  : { label: "See why", href: `/assignments/${assignmentId}/status` }
+              );
+            }
+          }
+        },
 
         refreshStatus: async (assignmentId) => {
           try {
@@ -148,16 +239,26 @@ export const useAssessmentStore = create<AssessmentState>()(
             socket.on("connect", () => {
               set({ socket: { connected: true } });
 
-              // After a reconnect the server has forgotten our room: join it again
-              // (and re-fetch the status, in case the job finished meanwhile).
-              const { current } = get();
-              if (current && !isTerminal(current.status) && joinedRoom !== current.assignmentId) {
-                void joinRoom(current.assignmentId);
+              // After a (re)connect, join every room this connection hasn't joined yet:
+              // the watched paper and anything still in flight.
+              const { current, assignments } = get();
+              const ids = new Set(
+                assignments.filter((item) => !isTerminal(item.status)).map((item) => item.id)
+              );
+
+              if (current && !isTerminal(current.status)) {
+                ids.add(current.assignmentId);
               }
+
+              ids.forEach((id) => {
+                if (!joinedRooms.has(id)) {
+                  void joinRoom(id);
+                }
+              });
             });
 
             socket.on("disconnect", () => {
-              joinedRoom = null;
+              joinedRooms.clear();
               set({ socket: { connected: false } });
             });
 
@@ -187,6 +288,20 @@ export const useAssessmentStore = create<AssessmentState>()(
           }
         },
 
+        syncInFlight: () => {
+          const pending = get()
+            .assignments.filter((item) => !isTerminal(item.status) && !joinedRooms.has(item.id))
+            .map((item) => item.id);
+
+          if (pending.length === 0) {
+            return;
+          }
+
+          // Emitted before connecting: socket.io buffers them and sends them on connect.
+          pending.forEach((id) => void joinRoom(id));
+          get().connectSocket();
+        },
+
         watchAssignment: (assignmentId) => {
           set({
             current: {
@@ -199,7 +314,6 @@ export const useAssessmentStore = create<AssessmentState>()(
               loadError: null
             }
           });
-          // Emitted before connecting: socket.io buffers it and sends it on connect.
           const joined = joinRoom(assignmentId);
           get().connectSocket();
           return joined;
@@ -210,16 +324,31 @@ export const useAssessmentStore = create<AssessmentState>()(
         disconnectSocket: () => {
           socket.disconnect();
           set({ socket: { connected: false } });
-        }
+        },
+
+        markNotificationRead: (id) =>
+          set((state) => ({
+            notifications: state.notifications.map((item) =>
+              item.id === id ? { ...item, unread: false } : item
+            )
+          })),
+
+        markAllNotificationsRead: () =>
+          set((state) => ({
+            notifications: state.notifications.map((item) => ({ ...item, unread: false }))
+          }))
       };
     },
     {
-      name: "vedaai-assignments",
+      name: STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      // The backend has no list endpoint yet, so only the list is persisted.
-      partialize: (state) => ({ assignments: state.assignments }),
-      // Rehydrated from <StoreHydrator /> after mount so server and client render the same HTML.
+      // The backend has no list endpoint yet, so the papers and their notifications live here.
+      partialize: (state) => ({
+        assignments: state.assignments,
+        notifications: state.notifications
+      }),
+      // Rehydrated from <StoreSync /> after mount so server and client render the same HTML.
       skipHydration: true
     }
   )
