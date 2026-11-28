@@ -19,6 +19,25 @@ export type GeneratedPaper = {
 /** OpenRouter answers that a retry can't fix: bad request, key, credit or model. */
 export const NON_RETRYABLE_STATUSES = new Set([400, 401, 402, 403, 404]);
 
+const MAX_REASON_LENGTH = 300;
+
+type OpenRouterErrorBody = {
+  error?: { message?: unknown; metadata?: { raw?: unknown; provider_name?: unknown } };
+};
+
+/** OpenRouter's explanation of a failed request, kept short and on one line. */
+export function openRouterReason(body: unknown): string {
+  const error = (body as OpenRouterErrorBody | null)?.error;
+  const message = typeof error?.message === "string" ? error.message : "";
+  const raw = typeof error?.metadata?.raw === "string" ? error.metadata.raw : "";
+  // "Provider returned error" says nothing; the provider's own text ("... is temporarily
+  // rate-limited upstream") says what happened.
+  const reason = raw && (!message || /provider returned error/i.test(message)) ? raw : message || raw;
+  const oneLine = reason.replace(/\s+/g, " ").trim();
+
+  return oneLine.length > MAX_REASON_LENGTH ? `${oneLine.slice(0, MAX_REASON_LENGTH - 1)}…` : oneLine;
+}
+
 export function buildGenerationPrompt(
   assignment: Assignment,
   extractedText: string
@@ -46,7 +65,15 @@ export function parseGeneratedPaperResponse(content: string): GeneratedPaper {
     throw new Error("LLM response did not contain JSON");
   }
 
-  const parsed = JSON.parse(jsonText) as GeneratedPaper;
+  let parsed: GeneratedPaper;
+
+  try {
+    parsed = JSON.parse(jsonText) as GeneratedPaper;
+  } catch (error) {
+    throw new Error(
+      `The model's answer was not valid JSON (${error instanceof Error ? error.message : String(error)})`
+    );
+  }
 
   if (!Array.isArray(parsed.sections)) {
     throw new Error("Generated paper is missing sections");
@@ -88,31 +115,40 @@ export async function generatePaperWithLlm(
     return createFallbackPaper(assignment);
   }
 
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.openrouter.apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: env.openrouter.model,
-      messages: [
-        {
-          role: "system",
-          content:
-            "You generate assessment papers. Return valid JSON only, without markdown."
-        },
-        {
-          role: "user",
-          content: buildGenerationPrompt(assignment, extractedText)
-        }
-      ],
-      response_format: { type: "json_object" }
-    })
-  });
+  let response: Response;
+
+  try {
+    response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.openrouter.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: env.openrouter.model,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You generate assessment papers. Return valid JSON only, without markdown."
+          },
+          {
+            role: "user",
+            content: buildGenerationPrompt(assignment, extractedText)
+          }
+        ],
+        response_format: { type: "json_object" }
+      })
+    });
+  } catch (error) {
+    // Network failures are worth retrying, so this stays a plain Error.
+    const code = (error as { cause?: { code?: unknown } }).cause?.code;
+    throw new Error(`Could not reach OpenRouter${typeof code === "string" ? ` (${code})` : ""}`);
+  }
 
   if (!response.ok) {
-    const message = `OpenRouter request failed with ${response.status}`;
+    const reason = openRouterReason(await response.json().catch(() => null));
+    const message = `OpenRouter request failed with ${response.status}${reason ? `: ${reason}` : ""}`;
     // A bad request, key, credit balance or model name fails the same way every time.
     throw NON_RETRYABLE_STATUSES.has(response.status)
       ? new UnrecoverableError(message)

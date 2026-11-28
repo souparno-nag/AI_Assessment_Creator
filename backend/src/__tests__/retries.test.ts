@@ -1,6 +1,6 @@
 import { UnrecoverableError } from "bullmq";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generatePaperWithLlm } from "../lib/paperGeneration.js";
+import { generatePaperWithLlm, openRouterReason } from "../lib/paperGeneration.js";
 import { generatePaperJobOptions } from "../queues/generatePaperQueue.js";
 import { isFinalAttempt, type FailedGeneratePaperJob } from "../workers/generatePaperJob.js";
 import type { Assignment } from "../models/Assignment.js";
@@ -53,6 +53,59 @@ describe("OpenRouter errors", () => {
     respond(200, { choices: [{ message: { content: '{"studentInfoFields":[],"sections":[]}' } }] });
 
     await expect(generatePaperWithLlm(assignment, "")).resolves.toEqual({ studentInfoFields: [], sections: [] });
+  });
+});
+
+describe("error details", () => {
+  it("adds the provider's reason when OpenRouter's own message is generic", async () => {
+    respond(429, {
+      error: {
+        code: 429,
+        message: "Provider returned error",
+        metadata: { raw: "google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly.", provider_name: "Google AI Studio" }
+      }
+    });
+
+    await expect(generatePaperWithLlm(assignment, "")).rejects.toThrow(
+      "OpenRouter request failed with 429: google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly."
+    );
+  });
+
+  it("keeps OpenRouter's message when it is specific, on unrecoverable errors too", async () => {
+    respond(402, { error: { code: 402, message: "Insufficient credits. Add more using https://openrouter.ai/settings/credits" } });
+
+    const error = await generatePaperWithLlm(assignment, "").catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UnrecoverableError);
+    expect((error as Error).message).toBe(
+      "OpenRouter request failed with 402: Insufficient credits. Add more using https://openrouter.ai/settings/credits"
+    );
+  });
+
+  it("keeps reasons on one line and short", () => {
+    expect(openRouterReason({ error: { message: "  Rate limit\n exceeded:   free-models-per-day " } })).toBe(
+      "Rate limit exceeded: free-models-per-day"
+    );
+    expect(openRouterReason({ error: { message: "x".repeat(400) } })).toHaveLength(300);
+    expect(openRouterReason(null)).toBe("");
+    expect(openRouterReason({ error: { message: 42 } })).toBe("");
+  });
+
+  it("says when OpenRouter can't be reached, and retries it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    }));
+
+    const error = await generatePaperWithLlm(assignment, "").catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe("Could not reach OpenRouter (ECONNREFUSED)");
+    expect(error).not.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it("says when the model's answer isn't valid JSON", async () => {
+    respond(200, { choices: [{ message: { content: '{"sections": [oops]}' } }] });
+
+    await expect(generatePaperWithLlm(assignment, "")).rejects.toThrow(/^The model's answer was not valid JSON \(/);
   });
 });
 
