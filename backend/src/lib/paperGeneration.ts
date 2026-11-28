@@ -12,6 +12,8 @@ export type GeneratedPaper = {
       type: string;
       marks: number;
       difficulty: "easy" | "medium" | "hard";
+      /** The model answer for the teacher's answer key. Older papers have none. */
+      answer?: string;
     }>;
   }>;
 };
@@ -44,7 +46,8 @@ export function buildGenerationPrompt(
 ) {
   return [
     "Create a teacher-ready question paper as strict JSON only.",
-    "The JSON must have studentInfoFields and sections. Each question needs prompt, type, marks, and difficulty.",
+    "The JSON must have studentInfoFields and sections. Each question needs prompt, type, marks, difficulty, and answer.",
+    "The answer is a string for the teacher's answer key: for multiple choice, the correct option's letter and text (for example \"(b) Copper\"); for numericals, the final value with its working; otherwise a short model answer or the key points.",
     `Subject: ${assignment.subject}`,
     `Class: ${assignment.class}`,
     `Due date: ${assignment.dueDate.toISOString()}`,
@@ -101,7 +104,8 @@ export function createFallbackPaper(assignment: Assignment): GeneratedPaper {
             ? "easy"
             : questionIndex % 3 === 1
               ? "medium"
-              : "hard"
+              : "hard",
+        answer: `Sample answer: the key points of ${assignment.subject} topic ${questionIndex + 1}.`
       }))
     }))
   };

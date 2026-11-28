@@ -24,6 +24,14 @@ describe("paper generation helpers", () => {
     expect(prompt).toContain("Linear equations notes");
   });
 
+  it("asks for an answer on every question", () => {
+    const prompt = buildGenerationPrompt(assignment, "");
+
+    expect(prompt).toContain("prompt, type, marks, difficulty, and answer");
+    expect(prompt).toMatch(/multiple choice, the correct option's letter and text/);
+    expect(prompt).toMatch(/numericals, the final value with its working/);
+  });
+
   it("parses JSON even when wrapped by model prose", () => {
     const parsed = parseGeneratedPaperResponse(
       'Here is the JSON: {"studentInfoFields":[],"sections":[{"title":"A","questions":[]}]}'
@@ -37,5 +45,19 @@ describe("paper generation helpers", () => {
 
     expect(paper.sections[0].questions).toHaveLength(2);
     expect(paper.sections[0].questions[0].marks).toBe(5);
+  });
+
+  it("puts a placeholder answer on every fallback question", () => {
+    const paper = createFallbackPaper({
+      ...assignment,
+      questionTypes: [
+        { type: "Multiple Choice Questions", count: 3, marksPer: 1 },
+        { type: "Numerical Problems", count: 2, marksPer: 4 }
+      ]
+    } as Assignment);
+    const questions = paper.sections.flatMap((section) => section.questions);
+
+    expect(questions).toHaveLength(5);
+    questions.forEach((question) => expect(question.answer).toMatch(/\S/));
   });
 });
