@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { Check, CircleAlert, FileSearch, LoaderCircle, Paperclip, RotateCcw, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Check, CircleAlert, FileSearch, LoaderCircle, Paperclip, RotateCcw, Sparkles, X } from "lucide-react";
 import { calculateTotals, classPhrase, describeQuestionMix, plural } from "@/lib/assignment-form";
 import { cn } from "@/lib/cn";
 import { formatDate, formatTime } from "@/lib/date";
@@ -13,9 +14,14 @@ import type { AssignmentSummary } from "@/types/assignment";
 
 type StepState = "done" | "now" | "fail" | "todo";
 
-/** While a paper is queued or writing, re-check its status this often (the socket only
- *  announces the end, so this shows retries and the start of writing). */
-export const STATUS_POLL_MS = 8000;
+/** While a paper is queued or writing, re-check its status this often. The socket reports
+ *  each stage as it happens; this covers a dropped connection or a missed event. */
+export const STATUS_POLL_MS = 2000;
+
+/** The student lines on the finished paper (see PaperView). */
+const STUDENT_FIELDS = ["Name", "Roll number", "Section"];
+/** Widths of the question placeholders, so the skeleton reads as lines of text. */
+const QUESTION_WIDTHS = [72, 58, 66, 48, 62];
 
 type Step = {
   label: string;
@@ -49,6 +55,74 @@ function BriefBubble({ paper }: { paper: AssignmentSummary }) {
   );
 }
 
+/** A determinate bar for `value` (0–100), or an indeterminate one when `value` is null. */
+function ProgressBar({ label, value }: { label: string; value: number | null }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={value ?? undefined}
+      className="relative mt-2.5 h-2 max-w-[360px] overflow-hidden rounded bg-violet-soft"
+    >
+      {value === null ? (
+        // With reduced motion the track stays empty; the line under it says what's happening.
+        <div className="absolute inset-y-0 left-0 w-2/5 animate-indeterminate rounded bg-gradient-to-r from-violet to-spark motion-reduce:hidden" />
+      ) : (
+        <div
+          className="h-full rounded bg-gradient-to-r from-violet to-spark transition-[width] duration-700 ease-out motion-reduce:transition-none"
+          style={{ width: `${Math.max(value, 4)}%` }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The shape of the finished paper while it is being written: title, student lines,
+ *  and one section per kind of question in the brief. */
+function PaperSkeleton({ paper }: { paper: AssignmentSummary | undefined }) {
+  const sections = (paper?.questionTypes.length ? paper.questionTypes.map((row) => row.count) : [3, 2])
+    .slice(0, 4)
+    .map((count) => Math.min(Math.max(count, 1), 3));
+
+  return (
+    <div aria-hidden="true" data-testid="paper-skeleton" className="animate-pulse">
+      <div className="grid gap-2.5 border-b border-line pb-[18px]">
+        <div className="h-7 w-3/4 max-w-[420px] rounded-lg bg-violet-soft sm:h-8" />
+        <div className="h-4 w-1/2 max-w-[280px] rounded bg-violet-soft" />
+      </div>
+      <div className="mt-[18px] flex flex-wrap gap-x-[26px] gap-y-3 text-[15px] text-muted">
+        {STUDENT_FIELDS.map((label) => (
+          <span key={label} className="inline-flex items-end gap-2">
+            {label}
+            <span className="inline-block h-5 w-[130px] border-b-[1.5px] border-[#C9C5DD] sm:w-[150px]" />
+          </span>
+        ))}
+      </div>
+      {sections.map((count, sectionIndex) => (
+        <div key={sectionIndex} className="mt-7">
+          <div className="h-6 w-40 rounded-lg bg-violet-soft" />
+          <div className="mt-2 h-4 w-56 max-w-full rounded bg-violet-soft" />
+          <div className="mt-4 grid gap-3.5">
+            {Array.from({ length: count }, (_, questionIndex) => (
+              <div key={questionIndex} className="flex items-center gap-2.5">
+                <span className="h-4 w-4 shrink-0 rounded bg-violet-soft" />
+                <span
+                  className="h-4 min-w-0 rounded bg-violet-soft"
+                  style={{ width: `${QUESTION_WIDTHS[(sectionIndex * 3 + questionIndex) % QUESTION_WIDTHS.length]}%` }}
+                />
+                <span className="ml-auto hidden h-5 w-[72px] shrink-0 rounded-full bg-violet-soft sm:block" />
+                <span className="h-4 w-12 shrink-0 rounded bg-violet-soft" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function stepsFor(current: CurrentAssignment, paper: AssignmentSummary | undefined): Step[] {
   const { status, progress, message, error } = current;
   const steps: Step[] = [
@@ -57,7 +131,13 @@ function stepsFor(current: CurrentAssignment, paper: AssignmentSummary | undefin
       label: "In the queue",
       state: status === "pending" ? "now" : "done",
       time: paper?.startedAt,
-      body: status === "pending" ? <p className="mt-1 text-[14.5px] text-muted">Writing starts in a moment.</p> : null
+      body:
+        status === "pending" ? (
+          <>
+            <ProgressBar label="Waiting in the queue" value={null} />
+            <p className="mt-1.5 text-[13.5px] text-muted">Writing starts in a moment.</p>
+          </>
+        ) : null
     }
   ];
 
@@ -81,6 +161,7 @@ function stepsFor(current: CurrentAssignment, paper: AssignmentSummary | undefin
 
   // Between attempts the worker keeps the paper "writing" and reports why the last try failed.
   const retrying = status === "processing" && error ? describeJobError(error) : null;
+  const percent = Math.min(Math.max(Math.round(progress), 0), 100);
 
   steps.push({
     label: "Writing questions",
@@ -89,24 +170,14 @@ function stepsFor(current: CurrentAssignment, paper: AssignmentSummary | undefin
     body:
       status === "processing" ? (
         <>
-          <p className="mt-1 text-[14.5px] text-muted">
-            {retrying ? `${retrying.reason} ` : null}
-            {message || "Drafting the questions."}
+          <ProgressBar label="Writing progress" value={percent} />
+          <p className="mt-1.5 flex max-w-[360px] items-start justify-between gap-3 text-[13.5px] text-muted">
+            <span className="min-w-0">
+              {retrying ? `${retrying.reason} ` : null}
+              {message || "Drafting the questions."}
+            </span>
+            <span className="shrink-0 whitespace-nowrap">{percent}% done</span>
           </p>
-          <div
-            role="progressbar"
-            aria-label="Writing progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress}
-            className="mt-2.5 h-2 max-w-[360px] overflow-hidden rounded bg-violet-soft"
-          >
-            <div
-              className="h-full rounded bg-gradient-to-r from-violet to-spark transition-[width] duration-700"
-              style={{ width: `${Math.max(progress, 4)}%` }}
-            />
-          </div>
-          <p className="mt-1 text-[13px] text-muted">{progress}% done</p>
         </>
       ) : null
   });
@@ -137,6 +208,7 @@ function StepDot({ state }: { state: StepState }) {
 const STATE_TEXT: Record<StepState, string> = { done: "done", now: "in progress", fail: "failed", todo: "not started" };
 
 export function RunView({ assignmentId }: { assignmentId: string }) {
+  const router = useRouter();
   const hydrated = useStoreHydrated();
   const watchAssignment = useAssessmentStore((state) => state.watchAssignment);
   const unwatchAssignment = useAssessmentStore((state) => state.unwatchAssignment);
@@ -156,13 +228,68 @@ export function RunView({ assignmentId }: { assignmentId: string }) {
   const liveStatus = current?.status ?? null;
   const inFlight = liveStatus === "pending" || liveStatus === "processing";
 
+  // However the paper finishes (socket event, a poll, or it was done before the page opened),
+  // land on it. `replace`, so Back doesn't return to a finished progress page.
+  const redirectedFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (liveStatus !== "completed" || redirectedFor.current === assignmentId) {
+      return;
+    }
+
+    redirectedFor.current = assignmentId;
+    router.replace(`/assignments/${assignmentId}`);
+  }, [assignmentId, liveStatus, router]);
+
+  // The REST fallback: polls while the paper is queued or writing, and only while the tab is
+  // visible. Socket events and polls both go through setCurrentStatus, so they can't disagree.
   useEffect(() => {
     if (!inFlight) {
       return;
     }
 
-    const timer = window.setInterval(() => void refreshStatus(assignmentId), STATUS_POLL_MS);
-    return () => window.clearInterval(timer);
+    let timer: number | undefined;
+    let checking = false;
+
+    const check = () => {
+      if (checking) {
+        return;
+      }
+
+      checking = true;
+      void refreshStatus(assignmentId).finally(() => {
+        checking = false;
+      });
+    };
+    const start = () => {
+      if (timer === undefined) {
+        timer = window.setInterval(check, STATUS_POLL_MS);
+      }
+    };
+    const stop = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        stop();
+        return;
+      }
+
+      // Back on the tab: catch up at once, then keep polling.
+      check();
+      start();
+    };
+
+    if (document.visibilityState !== "hidden") {
+      start();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [assignmentId, inFlight, refreshStatus]);
 
   const title = paper?.title ?? "This paper";
@@ -242,18 +369,12 @@ export function RunView({ assignmentId }: { assignmentId: string }) {
     );
 
     if (status === "completed") {
+      // The redirect effect is already on its way to the paper.
       actions = (
-        <div className="flex flex-wrap gap-2.5">
-          <Link href={`/assignments/${assignmentId}`} className="btn-primary">
-            Open paper
-          </Link>
-          {paper ? (
-            <button type="button" className="btn-ghost" disabled={resubmitting} onClick={() => void resubmit(assignmentId)}>
-              {resubmitting ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-              Write another version
-            </button>
-          ) : null}
-        </div>
+        <p className="flex items-center gap-2 text-[14.5px] text-muted">
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+          Opening the paper…
+        </p>
       );
     } else if (status === "failed") {
       actions = paper ? (
@@ -288,6 +409,15 @@ export function RunView({ assignmentId }: { assignmentId: string }) {
           {body}
           {actions}
         </section>
+        {inFlight ? (
+          <div className="card px-4 py-6 sm:col-start-2 sm:px-12 sm:py-10">
+            <p className="mb-6 flex items-center gap-2 font-semibold text-violet">
+              <Sparkles className="h-4 w-4 shrink-0 text-spark" aria-hidden="true" />
+              Your question paper is being generated by AI…
+            </p>
+            <PaperSkeleton paper={hydrated ? paper : undefined} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

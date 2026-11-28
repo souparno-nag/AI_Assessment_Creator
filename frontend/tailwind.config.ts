@@ -34,10 +34,16 @@ const config: Config = {
       keyframes: {
         "pulse-dot": {
           "50%": { transform: "scale(0.6)", opacity: "0.5" }
+        },
+        // A bar segment two fifths of the track wide, sweeping from off the left edge to off the right.
+        indeterminate: {
+          "0%": { transform: "translateX(-100%)" },
+          "100%": { transform: "translateX(250%)" }
         }
       },
       animation: {
-        "pulse-dot": "pulse-dot 1.4s ease-in-out infinite"
+        "pulse-dot": "pulse-dot 1.4s ease-in-out infinite",
+        indeterminate: "indeterminate 1.6s ease-in-out infinite"
       }
     }
   },
