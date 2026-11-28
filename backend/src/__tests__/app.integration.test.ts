@@ -181,3 +181,114 @@ describe("GET /api/assignments/:id", () => {
     }
   );
 });
+
+describe("POST /api/assignments/:id/regenerate", () => {
+  const oldPaper = { sections: [{ title: "Section A", questions: [{ prompt: "Old question" }] }] };
+
+  async function createFinished(status: "completed" | "failed" | "pending" | "processing", referenceText = "") {
+    const assignment = await AssignmentModel.create({
+      title: "Cells",
+      subject: "Science",
+      class: "7",
+      dueDate: new Date("2020-01-01"),
+      questionTypes: [{ type: "MCQ", count: 3, marksPer: 1 }],
+      status,
+      jobId: "job-old",
+      referenceText,
+      generatedPaper: status === "completed" ? oldPaper : {}
+    });
+    await JobStateModel.create({
+      jobId: "job-old",
+      assignmentId: assignment._id,
+      status,
+      progress: status === "completed" || status === "failed" ? 100 : 25,
+      message: "Old run"
+    });
+    return assignment;
+  }
+
+  const regenerate = (id: string) => request(createApp({ queue })).post(`/api/assignments/${id}/regenerate`);
+
+  it("starts a new job on a completed paper, with its reference text, and keeps the old paper", async () => {
+    const assignment = await createFinished("completed", "Chapter 1: Cells and tissues");
+
+    const response = await regenerate(assignment.id).expect(202);
+    const { assignmentId, jobId } = response.body;
+
+    expect(assignmentId).toBe(assignment.id);
+    expect(jobId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(jobId).not.toBe("job-old");
+
+    const stored = (await AssignmentModel.findById(assignment.id))?.toObject();
+    expect(stored).toMatchObject({ status: "pending", jobId });
+    expect(stored?.generatedPaper).toMatchObject(oldPaper);
+
+    expect((await JobStateModel.findOne({ jobId }))?.toObject()).toMatchObject({
+      status: "pending",
+      progress: 0,
+      message: "Generation job queued"
+    });
+    // The old run's state is left as it was.
+    expect((await JobStateModel.findOne({ jobId: "job-old" }))?.status).toBe("completed");
+
+    expect(queue.add).toHaveBeenCalledWith(
+      "generatePaper",
+      { assignmentId: assignment.id, extractedText: "Chapter 1: Cells and tissues" },
+      { jobId }
+    );
+
+    // /status follows the new job straight away.
+    const status = await request(createApp({ queue })).get(`/api/assignments/${assignment.id}/status`).expect(200);
+    expect(status.body).toMatchObject({ status: "pending", progress: 0, message: "Generation job queued" });
+  });
+
+  it("regenerates a failed paper, without reference text when it has none", async () => {
+    const assignment = await createFinished("failed");
+
+    const { body } = await regenerate(assignment.id).expect(202);
+
+    expect((await AssignmentModel.findById(assignment.id))?.toObject()).toMatchObject({
+      status: "pending",
+      jobId: body.jobId
+    });
+    expect(queue.add).toHaveBeenCalledWith(
+      "generatePaper",
+      { assignmentId: assignment.id, extractedText: "" },
+      { jobId: body.jobId }
+    );
+  });
+
+  it.each(["pending", "processing"] as const)("refuses with 409 while the paper is %s", async (status) => {
+    const assignment = await createFinished(status);
+
+    const response = await regenerate(assignment.id).expect(409);
+
+    expect(response.body).toEqual({ error: "This paper is still being written" });
+    expect(queue.add).not.toHaveBeenCalled();
+    expect((await AssignmentModel.findById(assignment.id))?.jobId).toBe("job-old");
+    expect(await JobStateModel.countDocuments()).toBe(1);
+  });
+
+  it("returns 404 for unknown and malformed ids", async () => {
+    await regenerate(new mongoose.Types.ObjectId().toString()).expect(404);
+    await regenerate("not-an-id").expect(404);
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it("marks the paper and its new job state failed when queueing fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    queue.add.mockRejectedValueOnce(new Error("Redis unavailable"));
+    const assignment = await createFinished("completed");
+
+    await regenerate(assignment.id).expect(500);
+
+    const stored = (await AssignmentModel.findById(assignment.id))?.toObject();
+    expect(stored?.status).toBe("failed");
+    expect(stored?.jobId).not.toBe("job-old");
+    expect((await JobStateModel.findOne({ jobId: stored?.jobId }))?.toObject()).toMatchObject({
+      status: "failed",
+      error: "Redis unavailable"
+    });
+    errorSpy.mockRestore();
+  });
+});
