@@ -190,6 +190,14 @@ function toQuestion(value: unknown): PaperQuestion | null {
   };
 }
 
+/**
+ * The school printed on the paper: the teacher's own, else the deployment's default
+ * (`NEXT_PUBLIC_SCHOOL_NAME`). Empty when neither is set, and then the header leaves it out.
+ */
+export function schoolNameOrDefault(stored: string) {
+  return stored.trim() || (process.env.NEXT_PUBLIC_SCHOOL_NAME ?? "").trim();
+}
+
 /** A safe download name, e.g. "electricity-and-circuits.pdf". */
 export function pdfFileName(title: string) {
   const slug = title

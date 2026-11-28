@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaperView } from "@/components/paper/PaperView";
 import { ApiError, createAssignment, getAssignmentOutput } from "@/lib/api";
-import { useAssessmentStore } from "@/store/assessment-store";
+import { STORAGE_KEY, useAssessmentStore } from "@/store/assessment-store";
 import { makeSummary } from "@/test/factories";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -40,10 +40,21 @@ beforeEach(async () => {
   useAssessmentStore.setState({
     assignments: [makeSummary({ id: "a1", status: "completed" })],
     notifications: [],
+    settings: { schoolName: "" },
     current: null
   });
   await useAssessmentStore.persist.rehydrate();
 });
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const showPaper = async (paper: unknown = generatedPaper) => {
+  outputMock.mockResolvedValue({ assignmentId: "a1", status: "completed", generatedPaper: paper });
+  render(<PaperView assignmentId="a1" />);
+  await screen.findByRole("heading", { level: 1 });
+};
 
 describe("PaperView", () => {
   it("renders the paper with student lines, numbered questions, difficulty and marks", async () => {
@@ -62,6 +73,62 @@ describe("PaperView", () => {
     expect(screen.getByText("Hard")).toBeInTheDocument();
     // Numbering runs on into the second section.
     expect(screen.getByText("State Ohm's law.").closest("ol")).toHaveAttribute("start", "3");
+  });
+
+  describe("school name", () => {
+    it("starts from the deployment's default", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");
+      await showPaper();
+
+      expect(screen.getByRole("textbox", { name: "School name" })).toHaveValue("Delhi Public School, Bokaro Steel City");
+    });
+
+    it("prefers the name stored in this browser", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");
+      useAssessmentStore.setState({ settings: { schoolName: "St. Xavier's School" } });
+      await showPaper();
+
+      expect(screen.getByRole("textbox", { name: "School name" })).toHaveValue("St. Xavier's School");
+    });
+
+    it("saves an edited name for every paper", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");
+      const user = userEvent.setup();
+      await showPaper();
+      const blank = screen.getByRole("textbox", { name: "School name" });
+
+      await user.clear(blank);
+      // While the teacher edits, a cleared blank stays empty.
+      expect(blank).toHaveValue("");
+      await user.type(blank, "Kendriya Vidyalaya{Enter}");
+
+      expect(blank).toHaveValue("Kendriya Vidyalaya");
+      expect(blank).not.toHaveFocus();
+      expect(useAssessmentStore.getState().settings.schoolName).toBe("Kendriya Vidyalaya");
+      expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}").state.settings.schoolName).toBe("Kendriya Vidyalaya");
+    });
+
+    it("falls back to the default when cleared", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");
+      useAssessmentStore.setState({ settings: { schoolName: "St. Xavier's School" } });
+      const user = userEvent.setup();
+      await showPaper();
+      const blank = screen.getByRole("textbox", { name: "School name" });
+
+      await user.clear(blank);
+      await user.tab();
+      expect(blank).toHaveValue("Delhi Public School, Bokaro Steel City");
+      expect(useAssessmentStore.getState().settings.schoolName).toBe("");
+    });
+
+    it("shows an empty blank when there is no name and no default", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "");
+      await showPaper();
+      const blank = screen.getByRole("textbox", { name: "School name" });
+
+      expect(blank).toHaveValue("");
+      expect(blank).toHaveAttribute("placeholder", "Your school's name");
+    });
   });
 
   it("downloads the PDF", async () => {

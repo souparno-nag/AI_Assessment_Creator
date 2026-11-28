@@ -5,9 +5,16 @@ import Link from "next/link";
 import { ArrowLeft, CircleAlert, Download, FileSearch, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
 import { ApiError, describeApiError, getAssignmentOutput } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { DIFFICULTY_LABELS, normalizePaper, sectionStartNumbers, type Difficulty, type Paper } from "@/lib/paper";
+import {
+  DIFFICULTY_LABELS,
+  normalizePaper,
+  schoolNameOrDefault,
+  sectionStartNumbers,
+  type Difficulty,
+  type Paper
+} from "@/lib/paper";
 import { useResubmit } from "@/lib/use-resubmit";
-import { useAssessmentStore } from "@/store/assessment-store";
+import { useAssessmentStore, useStoreHydrated } from "@/store/assessment-store";
 import { showToast } from "@/store/toast-store";
 import type { AssignmentStatus } from "@/types/assignment";
 
@@ -35,6 +42,42 @@ function DifficultyTag({ level }: { level: Difficulty }) {
   );
 }
 
+/**
+ * The school at the top of the paper, as a blank the teacher can fill in. It is kept once per
+ * browser. Cleared, it falls back to the default once the teacher leaves the blank.
+ */
+function SchoolBlank({ schoolName }: { schoolName: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? schoolName;
+  const placeholder = "Your school's name";
+
+  return (
+    <textarea
+      rows={1}
+      cols={Math.min(Math.max((value || placeholder).length, 3), 40)}
+      autoComplete="organization"
+      spellCheck={false}
+      aria-label="School name"
+      placeholder={placeholder}
+      className="blank resize-none overflow-hidden text-center font-display text-[19px] font-bold leading-snug sm:text-[22px]"
+      value={value}
+      onFocus={() => setDraft(schoolName)}
+      onBlur={() => setDraft(null)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+      onChange={(event) => {
+        const next = event.target.value.replace(/\s*\n\s*/g, " ");
+        setDraft(next);
+        useAssessmentStore.getState().setSchoolName(next);
+      }}
+    />
+  );
+}
+
 function Message({ icon, title, children }: { icon: React.ReactNode; title: string; children?: React.ReactNode }) {
   return (
     <section className="card grid justify-items-start gap-3 px-6 py-8">
@@ -47,6 +90,10 @@ function Message({ icon, title, children }: { icon: React.ReactNode; title: stri
 
 export function PaperView({ assignmentId }: { assignmentId: string }) {
   const summary = useAssessmentStore((state) => state.assignments.find((item) => item.id === assignmentId));
+  const hydrated = useStoreHydrated();
+  const storedSchool = useAssessmentStore((state) => state.settings.schoolName);
+  // Stored values only count once loaded, so server and client render the same header.
+  const schoolName = schoolNameOrDefault(hydrated ? storedSchool : "");
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [downloading, setDownloading] = useState(false);
@@ -217,6 +264,9 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
 
       <article className="card px-4 py-6 sm:px-12 sm:py-10">
         <header className="grid gap-1 border-b border-line pb-[18px]">
+          <div className="mb-1 flex justify-center">
+            <SchoolBlank schoolName={schoolName} />
+          </div>
           <h1 className="break-words font-display text-[26px] font-bold leading-tight sm:text-[32px]">{title}</h1>
           <p className="mt-1.5 flex flex-wrap gap-x-[22px] gap-y-1.5 text-[15px]">
             {summary ? (
