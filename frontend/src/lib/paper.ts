@@ -190,6 +190,47 @@ function toQuestion(value: unknown): PaperQuestion | null {
   };
 }
 
+export const DURATION_STEP_MINUTES = 15;
+export const MIN_DURATION_MINUTES = 15;
+export const MAX_DURATION_MINUTES = 300;
+
+/** The times a teacher can pick: 15 minutes to 5 hours, in steps of 15. */
+export const DURATION_CHOICES = Array.from(
+  { length: (MAX_DURATION_MINUTES - MIN_DURATION_MINUTES) / DURATION_STEP_MINUTES + 1 },
+  (_, index) => MIN_DURATION_MINUTES + index * DURATION_STEP_MINUTES
+);
+
+/**
+ * The default time allowed: 1.2 minutes a mark, rounded up to the next 15 minutes, and at
+ * least 15 (20 marks → 30 minutes, 50 marks → 60). `null` when the total marks are unknown.
+ */
+export function defaultDurationMinutes(totalMarks: number | null): number | null {
+  if (totalMarks === null) {
+    return null;
+  }
+
+  // 1.2 minutes a mark, in hundredths so 0.1-style float error can't push it over a step.
+  const minutes = Math.round(totalMarks * 120) / 100;
+  return Math.max(MIN_DURATION_MINUTES, Math.ceil(minutes / DURATION_STEP_MINUTES) * DURATION_STEP_MINUTES);
+}
+
+/** The paper's time allowed: the teacher's own, else the default from its marks. */
+export function paperDurationMinutes(totalMarks: number | null, chosen: number | null | undefined) {
+  return chosen ?? defaultDurationMinutes(totalMarks);
+}
+
+const unit = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** "1 hour 30 minutes", "45 minutes", "2 hours". */
+export function formatDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+
+  return [hours ? unit(hours, "hour", "hours") : "", rest || !hours ? unit(rest, "minute", "minutes") : ""]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * The school printed on the paper: the teacher's own, else the deployment's default
  * (`NEXT_PUBLIC_SCHOOL_NAME`). Empty when neither is set, and then the header leaves it out.

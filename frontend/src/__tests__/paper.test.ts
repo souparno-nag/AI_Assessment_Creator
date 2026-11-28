@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { normalizePaper, pdfFileName, sectionStartNumbers, splitInlineOptions } from "@/lib/paper";
+import {
+  DURATION_CHOICES,
+  defaultDurationMinutes,
+  formatDuration,
+  normalizePaper,
+  paperDurationMinutes,
+  pdfFileName,
+  sectionStartNumbers,
+  splitInlineOptions
+} from "@/lib/paper";
 
 describe("normalizePaper", () => {
   it("reads the shape the backend asks for", () => {
@@ -156,5 +165,47 @@ describe("numbering and file names", () => {
   it("makes safe PDF file names", () => {
     expect(pdfFileName("Electricity & Circuits: Grade 8")).toBe("electricity-circuits-grade-8.pdf");
     expect(pdfFileName("!!!")).toBe("question-paper.pdf");
+  });
+});
+
+describe("time allowed", () => {
+  it("gives 1.2 minutes a mark, rounded up to the next 15 minutes", () => {
+    expect(defaultDurationMinutes(20)).toBe(30);
+    expect(defaultDurationMinutes(50)).toBe(60);
+    expect(defaultDurationMinutes(25)).toBe(30);
+    expect(defaultDurationMinutes(26)).toBe(45);
+    expect(defaultDurationMinutes(75)).toBe(90);
+    expect(defaultDurationMinutes(100)).toBe(120);
+  });
+
+  it("never goes below 15 minutes, and has no default without a total", () => {
+    expect(defaultDurationMinutes(1)).toBe(15);
+    expect(defaultDurationMinutes(0.5)).toBe(15);
+    expect(defaultDurationMinutes(12.5)).toBe(15);
+    expect(defaultDurationMinutes(null)).toBeNull();
+  });
+
+  it("prefers the teacher's own time", () => {
+    expect(paperDurationMinutes(20, 45)).toBe(45);
+    expect(paperDurationMinutes(20, undefined)).toBe(30);
+    expect(paperDurationMinutes(null, 60)).toBe(60);
+    expect(paperDurationMinutes(null, null)).toBeNull();
+  });
+
+  it("writes the time in plain words", () => {
+    expect(formatDuration(90)).toBe("1 hour 30 minutes");
+    expect(formatDuration(60)).toBe("1 hour");
+    expect(formatDuration(120)).toBe("2 hours");
+    expect(formatDuration(135)).toBe("2 hours 15 minutes");
+    expect(formatDuration(45)).toBe("45 minutes");
+    expect(formatDuration(61)).toBe("1 hour 1 minute");
+    expect(formatDuration(1)).toBe("1 minute");
+  });
+
+  it("offers 15 minutes to 5 hours in steps of 15", () => {
+    expect(DURATION_CHOICES[0]).toBe(15);
+    expect(DURATION_CHOICES.at(-1)).toBe(300);
+    expect(DURATION_CHOICES).toHaveLength(20);
+    expect(DURATION_CHOICES.every((minutes) => minutes % 15 === 0)).toBe(true);
   });
 });
