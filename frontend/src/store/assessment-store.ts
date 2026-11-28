@@ -38,15 +38,25 @@ export type CurrentStatusUpdate = {
   quiet?: boolean;
 } & Partial<Omit<CurrentAssignment, "assignmentId">>;
 
+/** Per-browser preferences, not tied to any one paper. */
+export type Settings = {
+  /** The school printed at the top of every paper. Empty means the deployment's default. */
+  schoolName: string;
+};
+
 type AssessmentState = {
   assignments: AssignmentSummary[];
   notifications: PaperNotification[];
+  settings: Settings;
   current: CurrentAssignment | null;
   socket: { connected: boolean };
   addAssignment: (assignment: AssignmentSummary) => void;
   /** Removes a paper from this browser's list; returns what is needed to undo it. */
   removeAssignment: (id: string) => { item: AssignmentSummary; index: number } | null;
   restoreAssignment: (item: AssignmentSummary, index: number) => void;
+  setSchoolName: (schoolName: string) => void;
+  /** Sets one paper's time allowed; `null` goes back to the default from its marks. */
+  setPaperDuration: (id: string, minutes: number | null) => void;
   setCurrentStatus: (update: CurrentStatusUpdate) => void;
   refreshStatus: (assignmentId: string) => Promise<void>;
   connectSocket: () => void;
@@ -103,6 +113,7 @@ export const useAssessmentStore = create<AssessmentState>()(
       return {
         assignments: [],
         notifications: [],
+        settings: { schoolName: "" },
         current: null,
         socket: { connected: false },
 
@@ -136,6 +147,27 @@ export const useAssessmentStore = create<AssessmentState>()(
             assignments.splice(Math.min(index, assignments.length), 0, item);
             return { assignments };
           }),
+
+        setSchoolName: (schoolName) => set((state) => ({ settings: { ...state.settings, schoolName } })),
+
+        setPaperDuration: (id, minutes) =>
+          set((state) => ({
+            assignments: state.assignments.map((item) => {
+              if (item.id !== id) {
+                return item;
+              }
+
+              const next = { ...item };
+
+              if (minutes === null) {
+                delete next.durationMinutes;
+              } else {
+                next.durationMinutes = minutes;
+              }
+
+              return next;
+            })
+          })),
 
         setCurrentStatus: (update) => {
           const { assignmentId, quiet = false, ...patch } = update;
@@ -362,10 +394,12 @@ export const useAssessmentStore = create<AssessmentState>()(
       name: STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      // The backend has no list endpoint yet, so the papers and their notifications live here.
+      // The backend has no list endpoint yet, so the papers and their notifications live here,
+      // along with this browser's settings.
       partialize: (state) => ({
         assignments: state.assignments,
-        notifications: state.notifications
+        notifications: state.notifications,
+        settings: state.settings
       }),
       // Rehydrated from <StoreSync /> after mount so server and client render the same HTML.
       skipHydration: true

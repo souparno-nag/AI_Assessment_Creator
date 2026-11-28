@@ -27,11 +27,17 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(() => {
   fakeSocket.reset();
   useToastStore.setState({ toast: null });
-  useAssessmentStore.setState({ assignments: [], notifications: [], current: null, socket: { connected: false } });
+  useAssessmentStore.setState({
+    assignments: [],
+    notifications: [],
+    settings: { schoolName: "" },
+    current: null,
+    socket: { connected: false }
+  });
 });
 
 describe("assessment store", () => {
-  it("adds papers to the front of the list and persists the list and notifications only", () => {
+  it("adds papers to the front of the list and persists the list, notifications and settings only", () => {
     const { addAssignment } = useAssessmentStore.getState();
 
     addAssignment(makeSummary({ id: "a1" }));
@@ -40,8 +46,26 @@ describe("assessment store", () => {
     expect(useAssessmentStore.getState().assignments.map((item) => item.id)).toEqual(["a2", "a1"]);
 
     const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
-    expect(Object.keys(stored.state).sort()).toEqual(["assignments", "notifications"]);
+    expect(Object.keys(stored.state).sort()).toEqual(["assignments", "notifications", "settings"]);
     expect(stored.state.assignments).toHaveLength(2);
+  });
+
+  it("keeps the school name once per browser", () => {
+    useAssessmentStore.getState().setSchoolName("St. Xavier's School");
+
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored.state.settings).toEqual({ schoolName: "St. Xavier's School" });
+  });
+
+  it("sets and clears one paper's time allowed", () => {
+    const store = useAssessmentStore.getState();
+    ["a1", "a2"].forEach((id) => store.addAssignment(makeSummary({ id })));
+
+    store.setPaperDuration("a1", 90);
+    expect(useAssessmentStore.getState().assignments.map((item) => item.durationMinutes)).toEqual([undefined, 90]);
+
+    store.setPaperDuration("a1", null);
+    expect(useAssessmentStore.getState().assignments.find((item) => item.id === "a1")).not.toHaveProperty("durationMinutes");
   });
 
   it("removes a paper and restores it in place", () => {

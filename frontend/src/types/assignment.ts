@@ -71,6 +71,8 @@ export type AssignmentSummary = {
   instructions: string;
   /** Name of the attached file. The file itself is not kept in the browser. */
   fileName: string | null;
+  /** The teacher's time allowed for this paper, in minutes. Unset means the default from its marks. */
+  durationMinutes?: number;
   /** First time the browser saw the job writing. */
   startedAt?: string;
   /** First time the browser saw the job finish or fail. */
