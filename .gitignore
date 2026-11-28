@@ -1,6 +1,7 @@
 # All md files except README
 *.md
 !README.md
+!.agents/skills/**/*.md
 
 # Figma design screenshots (local reference only)
 agent/VedaAI - Hiring Assignment/
