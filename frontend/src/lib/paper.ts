@@ -247,15 +247,25 @@ export function schoolNameOrDefault(stored: string) {
   return stored.trim() || (process.env.NEXT_PUBLIC_SCHOOL_NAME ?? "").trim();
 }
 
+function fileSlug(title: string) {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60)
+      .replace(/-+$/, "") || "question-paper"
+  );
+}
+
 /** A safe download name, e.g. "electricity-and-circuits.pdf". */
 export function pdfFileName(title: string) {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
+  return `${fileSlug(title)}.pdf`;
+}
 
-  return `${slug || "question-paper"}.pdf`;
+/** The answer key's download name, e.g. "electricity-and-circuits-answer-key.pdf". */
+export function answerKeyFileName(title: string) {
+  return `${fileSlug(title)}-answer-key.pdf`;
 }
 
 /** The number of each section's first question, so numbering runs on across sections. */

@@ -1,6 +1,7 @@
 import { Document, Font, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
 import {
   DIFFICULTY_LABELS,
+  answerKeyFileName,
   classHeading,
   formatDuration,
   pdfFileName,
@@ -72,6 +73,8 @@ const styles = StyleSheet.create({
   number: { width: 24 },
   body: { flex: 1 },
   option: { marginTop: 2, marginLeft: 4 },
+  answer: { flexDirection: "row", marginBottom: 6 },
+  noAnswer: { color: "#625E7C" },
   side: { width: 90, textAlign: "right", fontSize: 9.5, color: "#625E7C" },
   footer: { position: "absolute", bottom: 28, left: 52, right: 52, fontSize: 8.5, color: "#9A97B0", textAlign: "center" }
 });
@@ -159,17 +162,62 @@ export function PaperDocument({ paper, meta }: { paper: Paper; meta: PaperMeta }
   );
 }
 
-/** Renders the paper to a PDF in the browser and saves it. */
-export async function downloadPaperPdf(paper: Paper, meta: PaperMeta) {
+/** The answers alone: the same header (without the student lines), then each section's answers. */
+export function AnswerKeyDocument({ paper, meta }: { paper: Paper; meta: PaperMeta }) {
+  const starts = sectionStartNumbers(paper);
+  const title = answerKeyTitle(meta.title);
+
+  return (
+    <Document title={title} author="Prashna" subject={documentSubject(meta)}>
+      <Page size="A4" style={styles.page}>
+        <PaperHeader paper={paper} meta={meta} title={title} />
+        {paper.sections.map((section, sectionIndex) => (
+          <View key={sectionIndex} style={styles.section}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <View style={styles.questions}>
+              {section.questions.map((question, questionIndex) => (
+                <View key={questionIndex} style={styles.answer} wrap={false}>
+                  <Text style={styles.number}>{starts[sectionIndex] + questionIndex}.</Text>
+                  <Text style={question.answer ? styles.body : [styles.body, styles.noAnswer]}>
+                    {question.answer ?? "No answer given"}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+        <Text
+          style={styles.footer}
+          fixed
+          render={({ pageNumber, totalPages }) => `${title}, page ${pageNumber} of ${totalPages}`}
+        />
+      </Page>
+    </Document>
+  );
+}
+
+export const answerKeyTitle = (title: string) => `${title} — Answer key`;
+
+async function save(document: React.ReactElement<React.ComponentProps<typeof Document>>, fileName: string) {
   registerPdfFonts();
-  const blob = await pdf(<PaperDocument paper={paper} meta={meta} />).toBlob();
+  const blob = await pdf(document).toBlob();
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
+  const link = window.document.createElement("a");
 
   link.href = url;
-  link.download = pdfFileName(meta.title);
-  document.body.appendChild(link);
+  link.download = fileName;
+  window.document.body.appendChild(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Renders the question paper (never the answers) to a PDF in the browser and saves it. */
+export async function downloadPaperPdf(paper: Paper, meta: PaperMeta) {
+  await save(<PaperDocument paper={paper} meta={meta} />, pdfFileName(meta.title));
+}
+
+/** Renders the answer key to its own PDF and saves it. */
+export async function downloadAnswerKeyPdf(paper: Paper, meta: PaperMeta) {
+  await save(<AnswerKeyDocument paper={paper} meta={meta} />, answerKeyFileName(meta.title));
 }

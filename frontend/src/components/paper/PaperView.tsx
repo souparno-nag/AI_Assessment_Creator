@@ -148,6 +148,7 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingKey, setDownloadingKey] = useState(false);
   // Answers stay out of the page until the teacher asks for them.
   const [showKey, setShowKey] = useState(false);
   const { resubmit, pendingId } = useResubmit();
@@ -293,6 +294,19 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
     }
   };
 
+  const downloadKey = async () => {
+    setDownloadingKey(true);
+
+    try {
+      const { downloadAnswerKeyPdf } = await import("@/lib/paper-pdf");
+      await downloadAnswerKeyPdf(paper, meta);
+    } catch {
+      showToast("The answer key PDF couldn't be created. Try again.");
+    } finally {
+      setDownloadingKey(false);
+    }
+  };
+
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -399,6 +413,16 @@ export function PaperView({ assignmentId }: { assignmentId: string }) {
               {showKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
               {showKey ? "Hide answer key" : "Show answer key"}
             </button>
+            {showKey ? (
+              <button type="button" className="btn-ghost" disabled={downloadingKey} onClick={() => void downloadKey()}>
+                {downloadingKey ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                )}
+                {downloadingKey ? "Preparing answer key" : "Download answer key"}
+              </button>
+            ) : null}
           </div>
           <div id="answer-key">{showKey ? <AnswerKey paper={paper} starts={starts} /> : null}</div>
         </div>

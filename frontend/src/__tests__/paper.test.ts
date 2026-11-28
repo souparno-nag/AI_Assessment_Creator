@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DURATION_CHOICES,
+  answerKeyFileName,
   defaultDurationMinutes,
   formatDuration,
   normalizePaper,
@@ -165,6 +166,8 @@ describe("numbering and file names", () => {
   it("makes safe PDF file names", () => {
     expect(pdfFileName("Electricity & Circuits: Grade 8")).toBe("electricity-circuits-grade-8.pdf");
     expect(pdfFileName("!!!")).toBe("question-paper.pdf");
+    expect(answerKeyFileName("Electricity & Circuits: Grade 8")).toBe("electricity-circuits-grade-8-answer-key.pdf");
+    expect(answerKeyFileName("")).toBe("question-paper-answer-key.pdf");
   });
 });
 

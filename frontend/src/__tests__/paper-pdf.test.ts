@@ -151,3 +151,44 @@ describe("question paper PDF", () => {
     expect(text).not.toContain("Answer key");
   });
 });
+
+describe("answer key PDF", () => {
+  it("renders the answers under the same header, without the student lines or the questions", async () => {
+    const { AnswerKeyDocument } = await import("@/lib/paper-pdf");
+    const text = textOf(createElement(AnswerKeyDocument, { paper: answered, meta }));
+
+    expect(text).toEqual([
+      "Delhi Public School, Bokaro Steel City",
+      "Square roots — Answer key",
+      "Subject: Mathematics",
+      "Class 8",
+      "Time allowed: 1 hour 30 minutes",
+      "Maximum marks: 5",
+      "Questions: 3",
+      "Section A",
+      "1.",
+      "7",
+      "2.",
+      "(b) Copper, a metal",
+      "Section B",
+      "3.",
+      "No answer given",
+      // The footer, which the renderer fills in on each page.
+      ""
+    ]);
+  });
+
+  it("saves under its own file name", async () => {
+    const { downloadAnswerKeyPdf } = await import("@/lib/paper-pdf");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:key"), revokeObjectURL: vi.fn() }));
+    const clicked: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download);
+    });
+
+    await downloadAnswerKeyPdf(answered, meta);
+
+    expect(clicked).toEqual(["square-roots-answer-key.pdf"]);
+    click.mockRestore();
+  });
+});

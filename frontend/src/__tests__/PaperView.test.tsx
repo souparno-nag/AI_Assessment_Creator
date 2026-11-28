@@ -7,7 +7,7 @@ import { STORAGE_KEY, useAssessmentStore } from "@/store/assessment-store";
 import { makeSummary } from "@/test/factories";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-const pdf = vi.hoisted(() => ({ downloadPaperPdf: vi.fn() }));
+const pdf = vi.hoisted(() => ({ downloadPaperPdf: vi.fn(), downloadAnswerKeyPdf: vi.fn() }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => navigation, usePathname: () => "/assignments/a1" }));
 vi.mock("socket.io-client", async () => (await import("@/test/fake-socket")).socketIoClientMock);
@@ -260,6 +260,38 @@ describe("PaperView", () => {
         ["No answer given", "I = V/R = 12/4 = 3 A"]
       ]);
       expect(key).not.toHaveTextContent("State Ohm's law.");
+    });
+
+    it("downloads the answer key as its own PDF once it is shown", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SCHOOL_NAME", "Delhi Public School, Bokaro Steel City");
+      pdf.downloadAnswerKeyPdf.mockResolvedValue(undefined);
+      const user = userEvent.setup();
+      await showPaper(answered);
+
+      expect(screen.queryByRole("button", { name: "Download answer key" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Show answer key" }));
+      await user.click(screen.getByRole("button", { name: "Download answer key" }));
+
+      expect(pdf.downloadAnswerKeyPdf).toHaveBeenCalledTimes(1);
+      expect(pdf.downloadPaperPdf).not.toHaveBeenCalled();
+      const [paper, meta] = pdf.downloadAnswerKeyPdf.mock.calls[0];
+      expect(paper.hasAnswers).toBe(true);
+      expect(paper.sections.flatMap((section: { questions: { answer: string | null }[] }) => section.questions.map((q) => q.answer))).toEqual([
+        "(b) ampere",
+        "Copper",
+        null,
+        "I = V/R = 12/4 = 3 A"
+      ]);
+      expect(meta).toEqual({
+        title: "Electricity and circuits",
+        subject: "Science",
+        className: "Grade 8",
+        schoolName: "Delhi Public School, Bokaro Steel City",
+        durationMinutes: 15
+      });
+      // Download PDF stays the question paper's own action.
+      expect(screen.getByRole("button", { name: "Download PDF" })).toHaveClass("btn-primary");
+      expect(screen.getByRole("button", { name: "Download answer key" })).toHaveClass("btn-ghost");
     });
 
     it("explains when the paper came without answers", async () => {
