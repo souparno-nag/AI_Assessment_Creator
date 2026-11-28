@@ -4,10 +4,105 @@
 
 :root {
   color-scheme: light;
+
+  /* Design tokens (sampled from the VedaAI Figma exports) */
+  --color-canvas: #ececec;
+  --color-ink: #181818;
+  --color-ink-soft: #303030;
+  --color-ink-muted: #5e5e5e;
+  --color-ink-subtle: #9e9e9e;
+  --color-ink-faint: #c4c4c4;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f6f6f6;
+  --color-surface-sunken: #f0f0f0;
+  --color-line: #e2e2e2;
+  --color-line-strong: #cfcfcf;
+  --color-accent: #ff621f;
+  --color-accent-ring: #fe8764;
+  --color-accent-soft: #fff1ea;
+  --color-success: #4abe6b;
+  --color-success-soft: #e9f7ee;
+  --color-danger: #d92d20;
+  --color-danger-soft: #fef3f2;
+
+  --radius-card: 28px;
+  --radius-panel: 20px;
+  --radius-field: 16px;
+
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 12px 32px rgba(16, 24, 40, 0.06);
+  --shadow-sidebar: 0 16px 48px rgba(0, 0, 0, 0.1);
+  --shadow-pill: 0 10px 24px rgba(0, 0, 0, 0.18);
+  --shadow-field: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 
-body {
-  margin: 0;
-  background: #f8fafc;
-  color: #0f172a;
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    /* Keep focused/scrolled-to elements clear of the sticky mobile header and fixed bottom nav */
+    scroll-padding-top: 5rem;
+    scroll-padding-bottom: 7rem;
+  }
+
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-top: 6rem;
+      scroll-padding-bottom: 1rem;
+    }
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--color-ink);
+    background-color: var(--color-canvas);
+    background-image: linear-gradient(180deg, #eeeeee 0%, #e4e4e4 55%, #d6d6d6 100%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* Steppers use number inputs; the native spin buttons are replaced by − / + */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  /* The native date picker indicator is stretched invisibly over the custom calendar icon */
+  .date-input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    right: 0.75rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .date-input[data-empty="true"]::-webkit-datetime-edit {
+    color: var(--color-ink-subtle);
+  }
+}
+
+@layer components {
+  .field-input {
+    @apply h-11 w-full rounded-full border border-line bg-surface px-4 text-sm text-ink shadow-field transition-colors placeholder:text-ink-subtle hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-danger;
+  }
+
+  .btn-dark {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 font-medium text-white shadow-pill transition hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-70;
+  }
+
+  .btn-light {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-surface px-5 font-medium text-ink shadow-field transition hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60;
+  }
 }
