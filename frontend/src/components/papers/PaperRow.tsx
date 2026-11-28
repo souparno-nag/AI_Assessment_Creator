@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
-import { calculateTotals, plural } from "@/lib/assignment-form";
+import { calculateTotals, classPhrase, plural } from "@/lib/assignment-form";
 import { formatSent, formatShortDate } from "@/lib/date";
 import { useResubmit } from "@/lib/use-resubmit";
 import type { AssignmentSummary } from "@/types/assignment";
@@ -26,7 +26,7 @@ export function PaperRow({ paper }: { paper: AssignmentSummary }) {
         </Link>
         <p className="mt-0.5 text-[14.5px] text-muted">
           <span className="sr-only">{STATUS_LABELS[paper.status]}. </span>
-          {paper.subject}, {paper.class}. {totalQuestions} {plural(totalQuestions, "question", "questions")},{" "}
+          {paper.subject}, {classPhrase(paper.class)}. {totalQuestions} {plural(totalQuestions, "question", "questions")},{" "}
           {totalMarks} {plural(totalMarks, "mark", "marks")}. Due {formatShortDate(paper.dueDate)}.{" "}
           {formatSent(paper.createdAt)}.
         </p>

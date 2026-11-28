@@ -231,9 +231,18 @@ export function getNextUnusedType(
   return QUESTION_TYPE_OPTIONS.find((option) => !used.has(option));
 }
 
+/**
+ * The class as it reads in a sentence: a bare number or Roman numeral ("9", "IX") becomes
+ * "Class 9" / "Class IX"; anything else ("Grade 8", "8B") is kept as typed.
+ */
+export function classPhrase(value: string) {
+  const trimmed = value.trim();
+  return /^(\d{1,2}|[ivxIVX]{1,4})$/.test(trimmed) ? `Class ${trimmed.toUpperCase()}` : trimmed;
+}
+
 /** The topic when there is one, otherwise "Subject, Class". Sent to the backend as `title`. */
 export function buildAssignmentTitle(subject: string, className: string, topic = "") {
-  return topic.trim() || `${subject.trim()}, ${className.trim()}`;
+  return topic.trim() || `${subject.trim()}, ${classPhrase(className)}`;
 }
 
 /** Normalises a date input value (or `Date`) to `YYYY-MM-DD`. */

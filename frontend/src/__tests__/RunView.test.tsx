@@ -100,6 +100,14 @@ describe("RunView", () => {
     expect(navigation.push).toHaveBeenCalledWith("/assignments/new?from=a1");
   });
 
+  it("reads a bare class number as a class in the brief", async () => {
+    useAssessmentStore.setState({ assignments: [makeSummary({ id: "a1", subject: "Mathematics", topic: "Geometry", class: "9" })] });
+    respond({ status: "pending" });
+    render(<RunView assignmentId="a1" />);
+
+    expect(await screen.findByText(/Write a Mathematics paper on Geometry for Class 9, due by/)).toBeInTheDocument();
+  });
+
   it("shows not found for an unknown paper", async () => {
     statusMock.mockRejectedValue(new ApiError(404, "Assignment not found"));
     render(<RunView assignmentId="unknown" />);

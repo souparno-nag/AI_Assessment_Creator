@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { Check, CircleAlert, FileSearch, LoaderCircle, Paperclip, RotateCcw, X } from "lucide-react";
-import { calculateTotals, describeQuestionMix, plural } from "@/lib/assignment-form";
+import { calculateTotals, classPhrase, describeQuestionMix, plural } from "@/lib/assignment-form";
 import { cn } from "@/lib/cn";
 import { formatDate, formatTime } from "@/lib/date";
 import { useResubmit } from "@/lib/use-resubmit";
@@ -20,7 +20,7 @@ type Step = {
 };
 
 function briefSentence(paper: AssignmentSummary) {
-  return `Write a ${paper.subject} paper${paper.topic ? ` on ${paper.topic}` : ""} for ${paper.class}, due by ${formatDate(paper.dueDate)}.`;
+  return `Write a ${paper.subject} paper${paper.topic ? ` on ${paper.topic}` : ""} for ${classPhrase(paper.class)}, due by ${formatDate(paper.dueDate)}.`;
 }
 
 function BriefBubble({ paper }: { paper: AssignmentSummary }) {

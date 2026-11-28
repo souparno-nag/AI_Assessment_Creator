@@ -6,6 +6,7 @@ import {
   buildAssignmentFormData,
   buildAssignmentTitle,
   calculateTotals,
+  classPhrase,
   describeQuestionMix,
   formValuesFromSummary,
   formatDueDate,
@@ -241,5 +242,23 @@ describe("dates and files", () => {
   it("reads the first non-empty lines of a text file", async () => {
     const file = new File(["Line one\n\nLine two\r\nLine three\nLine four"], "notes.md");
     await expect(readTextPreview(file)).resolves.toEqual(["Line one", "Line two", "Line three"]);
+  });
+});
+
+describe("classPhrase", () => {
+  it("reads a bare number or Roman numeral as a class", () => {
+    expect(classPhrase("9")).toBe("Class 9");
+    expect(classPhrase(" 12 ")).toBe("Class 12");
+    expect(classPhrase("ix")).toBe("Class IX");
+  });
+
+  it("keeps anything else as typed", () => {
+    expect(classPhrase("Grade 8")).toBe("Grade 8");
+    expect(classPhrase("8B")).toBe("8B");
+    expect(classPhrase("Class 10")).toBe("Class 10");
+  });
+
+  it("uses it in the fallback title", () => {
+    expect(buildAssignmentTitle("Mathematics", "9")).toBe("Mathematics, Class 9");
   });
 });
