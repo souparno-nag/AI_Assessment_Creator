@@ -29,6 +29,22 @@ async function notify(event: JobEvent) {
   }
 }
 
+/**
+ * A regenerate gives the assignment a new job. From then on an older job is stale: it may still
+ * update its own JobState, but it must not touch the assignment or speak for it.
+ */
+async function isStaleJob(jobId: string, assignmentId: string) {
+  const owner = await AssignmentModel.findById(assignmentId).select("jobId");
+  return isNewerJob(owner?.jobId, jobId);
+}
+
+const isNewerJob = (assignmentJobId: unknown, jobId: string) =>
+  !!assignmentJobId && String(assignmentJobId) !== jobId;
+
+function logStaleJob(jobId: string, assignmentId: string) {
+  console.warn(`Ignoring job ${jobId}: assignment ${assignmentId} has a newer job`);
+}
+
 async function reportStage(
   job: GeneratePaperJob,
   assignmentId: string,
@@ -41,6 +57,11 @@ async function reportStage(
     { upsert: true, new: true }
   );
   await job.updateProgress(progress);
+
+  if (await isStaleJob(String(job.id), assignmentId)) {
+    return;
+  }
+
   await notify({
     type: "progress",
     assignmentId,
@@ -53,15 +74,25 @@ async function reportStage(
 
 export async function processGeneratePaperJob(job: GeneratePaperJob) {
   const { assignmentId, extractedText } = job.data;
+  const jobId = String(job.id);
   const assignment = await AssignmentModel.findById(assignmentId);
 
   if (!assignment) {
     throw new Error(`Assignment ${assignmentId} not found`);
   }
 
+  // Replaced before it started: don't spend a model request on it.
+  if (isNewerJob(assignment.jobId, jobId)) {
+    logStaleJob(jobId, assignmentId);
+    return null;
+  }
+
+  // Each write to the assignment is conditional on it still having this job, so a regenerate
+  // that lands while this one runs can't be overwritten by it.
+  const ownJob = { _id: assignment._id, jobId: assignment.jobId };
+
   await reportStage(job, assignmentId, GENERATION_STAGES.reading);
-  assignment.status = "processing";
-  await assignment.save();
+  await AssignmentModel.updateOne(ownJob, { status: "processing" });
 
   await reportStage(job, assignmentId, GENERATION_STAGES.writing);
   const generatedPaper = await generatePaperWithLlm(
@@ -71,11 +102,12 @@ export async function processGeneratePaperJob(job: GeneratePaperJob) {
     { onAnswered: () => reportStage(job, assignmentId, GENERATION_STAGES.checking) }
   );
 
-  assignment.generatedPaper = generatedPaper;
-  assignment.status = "completed";
-  await assignment.save();
+  const stored = await AssignmentModel.findOneAndUpdate(ownJob, {
+    generatedPaper,
+    status: "completed"
+  });
   await JobStateModel.findOneAndUpdate(
-    { jobId: String(job.id) },
+    { jobId },
     {
       assignmentId,
       status: "completed",
@@ -86,6 +118,12 @@ export async function processGeneratePaperJob(job: GeneratePaperJob) {
     { upsert: true }
   );
   await job.updateProgress(100);
+
+  if (!stored) {
+    logStaleJob(jobId, assignmentId);
+    return generatedPaper;
+  }
+
   await notify({
     type: "completed",
     assignmentId,
@@ -117,6 +155,14 @@ export async function handleGeneratePaperFailure(
     return;
   }
 
+  const jobId = String(job.id ?? "");
+  // A stale job records its own outcome in its JobState, and nothing else.
+  const stale = await isStaleJob(jobId, assignmentId);
+
+  if (stale) {
+    logStaleJob(jobId, assignmentId);
+  }
+
   if (!isFinalAttempt(job, error)) {
     // Keep the paper "writing" while BullMQ waits to retry; the message says why.
     const attempts = job.opts.attempts ?? 1;
@@ -129,17 +175,22 @@ export async function handleGeneratePaperFailure(
       error: error.message
     };
     await JobStateModel.findOneAndUpdate(
-      { jobId: String(job.id ?? "") },
+      { jobId },
       { assignmentId, ...retry },
       { upsert: true }
     );
-    await notify({ type: "progress", assignmentId, ...retry });
+
+    if (!stale) {
+      await notify({ type: "progress", assignmentId, ...retry });
+    }
     return;
   }
 
-  await AssignmentModel.findByIdAndUpdate(assignmentId, { status: "failed" });
+  if (!stale) {
+    await AssignmentModel.findByIdAndUpdate(assignmentId, { status: "failed" });
+  }
   await JobStateModel.findOneAndUpdate(
-    { jobId: String(job.id ?? "") },
+    { jobId },
     {
       assignmentId,
       status: "failed",
@@ -149,6 +200,11 @@ export async function handleGeneratePaperFailure(
     },
     { upsert: true }
   );
+
+  if (stale) {
+    return;
+  }
+
   await notify({
     type: "failed",
     assignmentId,

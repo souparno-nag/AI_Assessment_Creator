@@ -332,3 +332,81 @@ describe("handleGeneratePaperFailure", () => {
     expect(publishJobEvent).not.toHaveBeenCalled();
   });
 });
+
+describe("stale jobs (the assignment has a newer job)", () => {
+  const stalePaper = { sections: [{ title: "Old", questions: [] }] };
+
+  it("skips a job that was replaced before it started, without calling the model", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const assignment = await createPendingAssignment("job-new");
+
+    await expect(processGeneratePaperJob(fakeJob("job-old", assignment.id))).resolves.toBeNull();
+
+    expect(generatePaperWithLlm).not.toHaveBeenCalled();
+    expect(publishJobEvent).not.toHaveBeenCalled();
+    expect((await AssignmentModel.findById(assignment.id))?.toObject()).toMatchObject({
+      status: "pending",
+      jobId: "job-new"
+    });
+    expect(warnSpy).toHaveBeenCalledWith(`Ignoring job job-old: assignment ${assignment.id} has a newer job`);
+    warnSpy.mockRestore();
+  });
+
+  it("writes nothing to the assignment and publishes nothing once replaced, even on success", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const assignment = await createPendingAssignment("job-old");
+    vi.mocked(generatePaperWithLlm).mockImplementation(async (_assignment, _text, hooks) => {
+      // A regenerate lands while the model writes (the old run had been marked failed).
+      await AssignmentModel.findByIdAndUpdate(assignment.id, {
+        status: "pending",
+        jobId: "job-new",
+        generatedPaper: stalePaper
+      });
+      await hooks?.onAnswered?.();
+      return paper;
+    });
+
+    await expect(processGeneratePaperJob(fakeJob("job-old", assignment.id))).resolves.toEqual(paper);
+
+    const stored = (await AssignmentModel.findById(assignment.id))?.toObject();
+    expect(stored).toMatchObject({ status: "pending", jobId: "job-new" });
+    expect(stored?.generatedPaper?.sections).toEqual(stalePaper.sections);
+    // Only the stages before the regenerate were announced: no "checking", no "completed".
+    expect(vi.mocked(publishJobEvent).mock.calls.map(([event]) => event)).toEqual([
+      progressEvent(assignment.id, 10, "Reading the brief"),
+      progressEvent(assignment.id, 25, "Writing questions")
+    ]);
+    // Its own JobState still records how it ended.
+    expect((await JobStateModel.findOne({ jobId: "job-old" }))?.status).toBe("completed");
+    expect(warnSpy).toHaveBeenCalledWith(`Ignoring job job-old: assignment ${assignment.id} has a newer job`);
+    warnSpy.mockRestore();
+  });
+
+  it("writes nothing to the assignment and publishes nothing on its final failure", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const assignment = await createPendingAssignment("job-new");
+    await AssignmentModel.findByIdAndUpdate(assignment.id, { status: "processing" });
+
+    await handleGeneratePaperFailure(failedJob("job-old", assignment.id, 3), new Error("boom"));
+
+    expect((await AssignmentModel.findById(assignment.id))?.status).toBe("processing");
+    expect(publishJobEvent).not.toHaveBeenCalled();
+    expect((await JobStateModel.findOne({ jobId: "job-old" }))?.toObject()).toMatchObject({
+      status: "failed",
+      error: "boom"
+    });
+    expect(warnSpy).toHaveBeenCalledWith(`Ignoring job job-old: assignment ${assignment.id} has a newer job`);
+    warnSpy.mockRestore();
+  });
+
+  it("publishes no retry progress for a stale job", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const assignment = await createPendingAssignment("job-new");
+
+    await handleGeneratePaperFailure(failedJob("job-old", assignment.id, 1, 3, 15000), new Error("429"));
+
+    expect(publishJobEvent).not.toHaveBeenCalled();
+    expect((await AssignmentModel.findById(assignment.id))?.status).toBe("pending");
+    warnSpy.mockRestore();
+  });
+});
